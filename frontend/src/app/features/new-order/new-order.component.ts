@@ -1,0 +1,601 @@
+import { CommonModule } from '@angular/common';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import {
+  Category,
+  NearbyStoreSuggestion,
+  NearbyStoresResponse,
+  Store,
+  StoreInventoryItem,
+} from '../../core/models/api.models';
+import { AuthService } from '../../core/services/auth.service';
+import { ConfigService } from '../../core/services/config.service';
+import { DraftCartService } from '../../core/services/draft-cart.service';
+import { GroceryApiService } from '../../core/services/grocery-api.service';
+
+@Component({
+  selector: 'app-new-order',
+  standalone: true,
+  imports: [CommonModule, FormsModule],
+  template: `
+    <div class="page">
+      <div class="page-head">
+        <div>
+          <h1>Place a New Order</h1>
+          <p class="subtitle">Select a store, add groceries, and review nearby alternatives if anything is out of stock.</p>
+        </div>
+        @if (cart.selectedStore(); as s) {
+          <div class="selected-store-pill">
+            <span>Store: <strong>{{ s.store_name }}</strong> ({{ s.area }})</span>
+            <button type="button" class="btn btn-secondary btn-sm" (click)="changingStore.set(!changingStore())">
+              {{ changingStore() ? 'Close' : 'Change Store' }}
+            </button>
+          </div>
+        }
+      </div>
+
+      @if (config.config()?.sample_inventory_notice; as notice) {
+        <div class="alert alert-info">{{ notice }}</div>
+      }
+
+      @if (errorMsg()) {
+        <div class="alert alert-error" role="alert">{{ errorMsg() }}</div>
+      }
+
+      @if (!cart.selectedStore() || changingStore()) {
+        <section class="card store-picker">
+          <h2>1. Choose a Store</h2>
+          <div class="search-row">
+            <label for="store-search" class="sr-only">Search stores</label>
+            <input
+              id="store-search"
+              type="search"
+              class="form-control"
+              placeholder="Search stores by name, area, or address..."
+              [ngModel]="storeSearch()"
+              (ngModelChange)="storeSearch.set($event); loadStores()"
+            />
+          </div>
+
+          <div class="store-grid">
+            @for (store of stores(); track store.store_id) {
+              <div class="store-card" [class.selected]="cart.selectedStore()?.store_id === store.store_id">
+                <div class="store-top">
+                  <h3>{{ store.store_name }}</h3>
+                  <span class="area-tag">{{ store.area }}, {{ store.city }}</span>
+                </div>
+                <p class="store-addr">{{ store.address }}</p>
+                @if (store.opening_hours) {
+                  <p class="store-hours">Hours: {{ store.opening_hours }}</p>
+                }
+                @if (store.description) {
+                  <p class="store-desc">{{ store.description }}</p>
+                }
+                <button type="button" class="btn btn-primary btn-sm" (click)="chooseStore(store)">
+                  {{ cart.selectedStore()?.store_id === store.store_id ? 'Selected' : 'Select This Store' }}
+                </button>
+              </div>
+            }
+          </div>
+        </section>
+      }
+
+      @if (cart.selectedStore(); as activeStore) {
+        <div class="workspace-grid">
+          <section class="card catalogue-panel">
+            <div class="panel-head">
+              <h2>2. Browse Products at {{ activeStore.store_name }}</h2>
+              <div class="filters-row">
+                <label for="product-search" class="sr-only">Search products</label>
+                <input
+                  id="product-search"
+                  type="search"
+                  class="form-control"
+                  placeholder="Search products..."
+                  [ngModel]="productSearch()"
+                  (ngModelChange)="productSearch.set($event); loadInventory()"
+                />
+              </div>
+              <div class="category-chips" role="group" aria-label="Product categories">
+                <button
+                  type="button"
+                  class="chip"
+                  [class.active]="selectedCategoryId() === null"
+                  (click)="selectedCategoryId.set(null); loadInventory()"
+                >
+                  All
+                </button>
+                @for (cat of categories(); track cat.category_id) {
+                  <button
+                    type="button"
+                    class="chip"
+                    [class.active]="selectedCategoryId() === cat.category_id"
+                    (click)="selectedCategoryId.set(cat.category_id); loadInventory()"
+                  >
+                    {{ cat.category_name }}
+                  </button>
+                }
+              </div>
+            </div>
+
+            @if (loadingInventory()) {
+              <p>Loading store inventory...</p>
+            } @else if (inventory().length === 0) {
+              <p class="muted">No products match your filter.</p>
+            } @else {
+              <div class="product-grid">
+                @for (item of inventory(); track item.product_id) {
+                  <article class="product-card" [class.out-of-stock]="!item.is_available">
+                    <div class="product-meta">
+                      <span class="cat-label">{{ item.category_name }}</span>
+                      <h3>{{ item.product_name }}</h3>
+                      <p class="unit">{{ item.unit_of_measure }}</p>
+                      <div class="price">{{ item.currency_code }} {{ item.unit_price | number:'1.2-2' }}</div>
+                    </div>
+
+                    @if (item.is_available) {
+                      <div class="stock-ok">In stock ({{ item.available_quantity }} available)</div>
+                      <div class="add-row">
+                        <button type="button" class="btn btn-primary btn-sm" (click)="cart.addItem(item, 1)">
+                          + Add to Cart
+                        </button>
+                      </div>
+                    } @else {
+                      <div class="stock-out">Unavailable at {{ activeStore.store_name }}</div>
+                      <div class="add-row">
+                        <button type="button" class="btn btn-secondary btn-sm" (click)="checkNearby(item)">
+                          Find Nearby Stores ({{ config.config()?.nearby_store_search_radius_km ?? 2 }} {{ config.config()?.store_distance_unit ?? 'km' }})
+                        </button>
+                      </div>
+                    }
+                  </article>
+                }
+              </div>
+            }
+          </section>
+
+          <aside class="card cart-panel" aria-label="Order summary">
+            <h2>3. Cart &amp; Review</h2>
+
+            @if (nearbyResult(); as nearby) {
+              <div class="nearby-box alert alert-warning">
+                <div class="nearby-head">
+                  <strong>Nearby stores for "{{ nearby.product_name }}"</strong>
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="nearbyResult.set(null)">Close</button>
+                </div>
+                <p class="nearby-sub">
+                  Showing stores within {{ nearby.max_radius_km }} {{ nearby.distance_unit }} (estimated distances):
+                </p>
+                @if (nearby.suggestions.length === 0) {
+                  <p>No nearby stores within {{ nearby.max_radius_km }} {{ nearby.distance_unit }} have this item in stock.</p>
+                } @else {
+                  <ul class="nearby-list">
+                    @for (sug of nearby.suggestions; track sug.store_id) {
+                      <li>
+                        <div>
+                          <strong>{{ sug.store_name }}</strong> ({{ sug.area }})
+                          <div class="small-meta">
+                            ~{{ sug.distance_value }} {{ sug.distance_unit }} away ·
+                            {{ sug.currency_code }} {{ sug.unit_price | number:'1.2-2' }} ·
+                            {{ sug.available_quantity }} in stock
+                          </div>
+                        </div>
+                        <button type="button" class="btn btn-primary btn-sm" (click)="switchToSuggestedStore(sug)">
+                          Switch Store
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                }
+                <div class="nearby-actions">
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="cart.deferProduct(nearby.product_name); nearbyResult.set(null)">
+                    Defer Item
+                  </button>
+                </div>
+              </div>
+            }
+
+            @if (cart.items().length === 0) {
+              <p class="muted">Your cart is empty. Add products from the catalogue.</p>
+            } @else {
+              <ul class="cart-list">
+                @for (ci of cart.items(); track ci.product_id) {
+                  <li class="cart-item" [class.invalid]="!ci.is_available">
+                    <div class="ci-info">
+                      <strong>{{ ci.product_name }}</strong>
+                      <span class="small-meta">{{ ci.unit_of_measure }} · {{ activeCurrency() }} {{ ci.unit_price | number:'1.2-2' }}</span>
+                      @if (!ci.is_available) {
+                        <span class="warn-text">Unavailable at {{ activeStore.store_name }}</span>
+                      }
+                    </div>
+                    <div class="ci-controls">
+                      <button type="button" class="btn btn-secondary btn-sm" (click)="cart.updateQuantity(ci.product_id, ci.quantity - 1)" aria-label="Decrease quantity">-</button>
+                      <span>{{ ci.quantity }}</span>
+                      <button type="button" class="btn btn-secondary btn-sm" (click)="cart.updateQuantity(ci.product_id, ci.quantity + 1)" aria-label="Increase quantity">+</button>
+                      <button type="button" class="btn btn-danger btn-sm" (click)="cart.removeItem(ci.product_id)" aria-label="Remove item">×</button>
+                    </div>
+                  </li>
+                }
+              </ul>
+
+              @if (cart.deferredNames().length > 0) {
+                <div class="deferred-box">
+                  <small>Deferred items: {{ cart.deferredNames().join(', ') }}</small>
+                </div>
+              }
+
+              <div class="fulfillment-box">
+                <div class="fulfillment-title">Fulfillment &amp; Healthy Lifestyle Rewards</div>
+                <div class="eco-commitment">ZERO CARBON IS NOT JUST A GOAL. IT'S OUR COMMITMENT.</div>
+                <label class="radio-option">
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    value="delivery"
+                    [ngModel]="fulfillmentType()"
+                    (ngModelChange)="fulfillmentType.set('delivery'); walkOrCycle.set(false)"
+                  />
+                  <span>Standard Delivery</span>
+                </label>
+                <label class="radio-option">
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    value="pickup"
+                    [ngModel]="fulfillmentType()"
+                    (ngModelChange)="fulfillmentType.set('pickup')"
+                  />
+                  <span>
+                    I will pick up my groceries
+                    <strong class="reward-tag">+{{ activeStore.pickup_reward_pct }}% to Wallet</strong>
+                  </span>
+                </label>
+
+                @if (fulfillmentType() === 'pickup') {
+                  <div class="reward-preview alert alert-success">
+                    You will earn <strong>{{ activeCurrency() }} {{ estimatedPickupReward() | number:'1.2-2' }}</strong>
+                    ({{ activeStore.pickup_reward_pct }}%) in your wallet for picking up this order!
+                  </div>
+
+                  <label class="checkbox-option">
+                    <input
+                      type="checkbox"
+                      [ngModel]="walkOrCycle()"
+                      (ngModelChange)="walkOrCycle.set($event)"
+                    />
+                    <span>
+                      I will arrive by <strong>Walk or Cycle</strong> (not 2-wheeler or 4-wheeler)
+                      for an extra <strong>+{{ greenBonusPct() }}%</strong>
+                      ({{ activeCurrency() }} {{ estimatedGreenBonus() | number:'1.2-2' }})
+                      <small class="muted-inline"> — verified by store security at pickup</small>
+                    </span>
+                  </label>
+                }
+
+                @if (walletBalance() > 0) {
+                  <label class="checkbox-option wallet-use">
+                    <input
+                      type="checkbox"
+                      [ngModel]="useWallet()"
+                      (ngModelChange)="useWallet.set($event)"
+                    />
+                    <span>
+                      Use my Wallet Balance (<strong>{{ activeCurrency() }} {{ walletBalance() | number:'1.2-2' }}</strong> available)
+                    </span>
+                  </label>
+                }
+              </div>
+
+              <div class="totals">
+                <div class="total-row">
+                  <span>Estimated Subtotal</span>
+                  <span>{{ activeCurrency() }} {{ cart.estimatedSubtotal() | number:'1.2-2' }}</span>
+                </div>
+                <div class="total-row">
+                  <span>Estimated Tax ({{ (taxRate() * 100) | number:'1.0-1' }}%)</span>
+                  <span>{{ activeCurrency() }} {{ (cart.estimatedSubtotal() * taxRate()) | number:'1.2-2' }}</span>
+                </div>
+                @if (useWallet() && estimatedWalletDiscount() > 0) {
+                  <div class="total-row discount-row">
+                    <span>Wallet Applied</span>
+                    <span>-{{ activeCurrency() }} {{ estimatedWalletDiscount() | number:'1.2-2' }}</span>
+                  </div>
+                }
+                <div class="total-row grand">
+                  <span>Estimated Total</span>
+                  <span>{{ activeCurrency() }} {{ estimatedGrandTotal() | number:'1.2-2' }}</span>
+                </div>
+                <small class="muted">Final totals &amp; stock are verified on the server upon placement.</small>
+              </div>
+
+              <button
+                type="button"
+                class="btn btn-primary place-btn"
+                [disabled]="placingOrder() || hasUnavailableInCart()"
+                (click)="placeOrder()"
+              >
+                {{ placingOrder() ? 'Placing Order...' : 'Review & Place Order' }}
+              </button>
+            }
+          </aside>
+        </div>
+      }
+    </div>
+  `,
+  styles: [`
+    .page { display: flex; flex-direction: column; gap: 1.25rem; }
+    .page-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+    .page-head h1 { margin: 0 0 0.25rem; font-size: 1.5rem; }
+    .subtitle { margin: 0; color: var(--text-muted); font-size: 0.92rem; }
+    .selected-store-pill {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      background: var(--primary-soft);
+      border: 1px solid #b7dfc9;
+      padding: 0.5rem 0.85rem;
+      border-radius: var(--radius-sm);
+    }
+    .search-row { margin-bottom: 1rem; max-width: 420px; }
+    .store-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 1rem;
+    }
+    .store-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.45rem;
+    }
+    .store-card.selected { border-color: var(--primary); background: var(--primary-soft); }
+    .store-top h3 { margin: 0; font-size: 1.02rem; }
+    .area-tag { font-size: 0.8rem; color: var(--primary); font-weight: 600; }
+    .store-addr, .store-hours, .store-desc { margin: 0; font-size: 0.85rem; color: var(--text-muted); }
+    .workspace-grid {
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      gap: 1.25rem;
+      align-items: start;
+    }
+    .panel-head { display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1rem; }
+    .panel-head h2, .cart-panel h2 { margin: 0; font-size: 1.15rem; }
+    .category-chips { display: flex; flex-wrap: wrap; gap: 0.45rem; }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      padding: 0.35rem 0.75rem;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    .chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .product-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 0.9rem;
+    }
+    .product-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.9rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0.65rem;
+    }
+    .product-card.out-of-stock { background: #fafafa; opacity: 0.92; }
+    .cat-label { font-size: 0.74rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600; }
+    .product-card h3 { margin: 0.2rem 0; font-size: 0.98rem; }
+    .unit { margin: 0; font-size: 0.82rem; color: var(--text-muted); }
+    .price { font-weight: 700; font-size: 1.02rem; margin-top: 0.25rem; }
+    .stock-ok { font-size: 0.8rem; color: var(--primary); font-weight: 600; }
+    .stock-out { font-size: 0.8rem; color: var(--danger); font-weight: 600; }
+    .cart-panel { position: sticky; top: 1rem; display: flex; flex-direction: column; gap: 0.9rem; }
+    .cart-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.65rem; }
+    .cart-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      padding-bottom: 0.65rem;
+      border-bottom: 1px solid var(--border);
+    }
+    .cart-item.invalid { background: var(--danger-soft); padding: 0.5rem; border-radius: var(--radius-sm); }
+    .ci-info { display: flex; flex-direction: column; gap: 0.15rem; }
+    .small-meta { font-size: 0.78rem; color: var(--text-muted); }
+    .warn-text { font-size: 0.78rem; color: var(--danger); font-weight: 600; }
+    .ci-controls { display: flex; align-items: center; gap: 0.35rem; }
+    .totals { display: flex; flex-direction: column; gap: 0.35rem; border-top: 1px solid var(--border); padding-top: 0.75rem; }
+    .total-row { display: flex; justify-content: space-between; font-size: 0.9rem; }
+    .total-row.grand { font-weight: 800; font-size: 1.05rem; margin-top: 0.25rem; }
+    .place-btn { width: 100%; }
+    .nearby-box { margin: 0; }
+    .nearby-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .nearby-sub { margin: 0.35rem 0 0.5rem; font-size: 0.82rem; }
+    .nearby-list { list-style: none; padding: 0; margin: 0 0 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; }
+    .nearby-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; }
+    .muted { color: var(--text-muted); font-size: 0.85rem; }
+    .fulfillment-box {
+      border-top: 1px solid var(--border);
+      padding-top: 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+    .fulfillment-title { font-weight: 700; font-size: 0.9rem; }
+    .eco-commitment {
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: var(--primary);
+    }
+    .radio-option, .checkbox-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.45rem;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    .reward-tag {
+      background: var(--primary-soft);
+      color: var(--primary);
+      padding: 0.08rem 0.45rem;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      margin-left: 0.3rem;
+    }
+    .reward-preview { margin: 0.25rem 0; font-size: 0.84rem; padding: 0.55rem 0.75rem; }
+    .muted-inline { color: var(--text-muted); }
+    .wallet-use { margin-top: 0.25rem; padding-top: 0.45rem; border-top: 1px dashed var(--border); }
+    .discount-row { color: var(--primary); font-weight: 600; }
+
+    @media (max-width: 980px) {
+      .workspace-grid { grid-template-columns: 1fr; }
+      .cart-panel { position: static; }
+    }
+  `],
+})
+export class NewOrderComponent implements OnInit {
+  private readonly api = inject(GroceryApiService);
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
+  readonly config = inject(ConfigService);
+  readonly cart = inject(DraftCartService);
+
+  readonly stores = signal<Store[]>([]);
+  readonly categories = signal<Category[]>([]);
+  readonly inventory = signal<StoreInventoryItem[]>([]);
+  readonly storeSearch = signal('');
+  readonly productSearch = signal('');
+  readonly selectedCategoryId = signal<number | null>(null);
+  readonly changingStore = signal(false);
+  readonly loadingInventory = signal(false);
+  readonly placingOrder = signal(false);
+  readonly errorMsg = signal<string | null>(null);
+  readonly nearbyResult = signal<NearbyStoresResponse | null>(null);
+
+  readonly fulfillmentType = signal<'delivery' | 'pickup'>('delivery');
+  readonly walkOrCycle = signal(false);
+  readonly useWallet = signal(false);
+
+  readonly activeCurrency = computed(() => this.config.config()?.order_currency ?? 'INR');
+  readonly taxRate = computed(() => this.config.config()?.order_tax_rate ?? 0.05);
+  readonly greenBonusPct = computed(() => this.config.config()?.wallet_green_travel_bonus_pct ?? 0.3);
+  readonly walletBalance = computed(() => Number(this.auth.currentUser()?.wallet_balance ?? 0));
+  readonly totalBeforeWallet = computed(() => this.cart.estimatedSubtotal() * (1 + this.taxRate()));
+  readonly estimatedPickupReward = computed(() => {
+    const store = this.cart.selectedStore();
+    if (!store || this.fulfillmentType() !== 'pickup') return 0;
+    return (this.totalBeforeWallet() * Number(store.pickup_reward_pct)) / 100;
+  });
+  readonly estimatedGreenBonus = computed(() => {
+    if (this.fulfillmentType() !== 'pickup' || !this.walkOrCycle()) return 0;
+    return (this.totalBeforeWallet() * this.greenBonusPct()) / 100;
+  });
+  readonly estimatedWalletDiscount = computed(() =>
+    this.useWallet() ? Math.min(this.walletBalance(), this.totalBeforeWallet()) : 0
+  );
+  readonly estimatedGrandTotal = computed(() =>
+    Math.max(0, this.totalBeforeWallet() - this.estimatedWalletDiscount())
+  );
+  readonly hasUnavailableInCart = computed(() => this.cart.items().some((i) => !i.is_available));
+
+  ngOnInit(): void {
+    this.loadStores();
+    this.api.getCategories().subscribe((cats) => this.categories.set(cats));
+    if (this.cart.selectedStore()) {
+      this.loadInventory();
+    }
+  }
+
+  loadStores(): void {
+    this.api.getStores(this.storeSearch()).subscribe({
+      next: (list) => this.stores.set(list),
+      error: () => this.errorMsg.set('Unable to load stores.'),
+    });
+  }
+
+  chooseStore(store: Store): void {
+    this.cart.selectStore(store);
+    this.changingStore.set(false);
+    this.nearbyResult.set(null);
+    this.loadInventory();
+  }
+
+  loadInventory(): void {
+    const store = this.cart.selectedStore();
+    if (!store) return;
+    this.loadingInventory.set(true);
+    this.api
+      .getStoreInventory(store.store_id, this.productSearch(), this.selectedCategoryId())
+      .subscribe({
+        next: (items) => {
+          this.inventory.set(items);
+          this.cart.reconcileWithInventory(items);
+          this.loadingInventory.set(false);
+        },
+        error: () => {
+          this.loadingInventory.set(false);
+          this.errorMsg.set('Unable to load store inventory.');
+        },
+      });
+  }
+
+  checkNearby(item: StoreInventoryItem): void {
+    const store = this.cart.selectedStore();
+    if (!store) return;
+    this.api.getNearbyStores(item.product_id, store.store_id).subscribe({
+      next: (res) => this.nearbyResult.set(res),
+      error: () => this.errorMsg.set('Unable to search nearby stores.'),
+    });
+  }
+
+  switchToSuggestedStore(sug: NearbyStoreSuggestion): void {
+    const match = this.stores().find((s) => s.store_id === sug.store_id);
+    if (match) {
+      this.chooseStore(match);
+    } else {
+      this.api.getStore(sug.store_id).subscribe((store) => this.chooseStore(store));
+    }
+  }
+
+  placeOrder(): void {
+    const store = this.cart.selectedStore();
+    if (!store || this.cart.items().length === 0) return;
+
+    this.placingOrder.set(true);
+    this.errorMsg.set(null);
+    this.api
+      .createOrder({
+        store_id: store.store_id,
+        items: this.cart.items().map((i) => ({ product_id: i.product_id, quantity: i.quantity })),
+        fulfillment_type: this.fulfillmentType(),
+        travel_mode: this.fulfillmentType() === 'pickup' && this.walkOrCycle() ? 'walk_or_cycle' : 'standard',
+        use_wallet: this.useWallet(),
+      })
+      .subscribe({
+        next: (order) => {
+          this.placingOrder.set(false);
+          this.cart.clear();
+          // Refresh current user wallet balance in memory
+          this.auth.refreshToken().subscribe({ error: () => {} });
+          this.router.navigate(['/orders', order.order_id]);
+        },
+        error: (err) => {
+          this.placingOrder.set(false);
+          this.errorMsg.set(err?.error?.error?.message || 'Unable to place order.');
+        },
+      });
+  }
+}

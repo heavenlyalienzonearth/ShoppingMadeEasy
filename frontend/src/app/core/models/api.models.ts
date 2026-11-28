@@ -1,0 +1,232 @@
+export interface PublicConfig {
+  app_name: string;
+  default_timezone: string;
+  order_currency: string;
+  order_allow_edit: boolean;
+  order_allow_delete: boolean;
+  order_delete_mode: string;
+  order_tax_rate: number;
+  nearby_store_search_enabled: boolean;
+  nearby_store_search_radius_km: number;
+  store_distance_unit: string;
+  auth_password_min_length: number;
+  auth_require_terms_acceptance: boolean;
+  wallet_pickup_min_pct: number;
+  wallet_pickup_max_pct: number;
+  wallet_green_travel_bonus_pct: number;
+  sample_inventory_notice: string;
+}
+
+export interface User {
+  user_id: number;
+  full_name: string;
+  email: string;
+  role: string;
+  store_id: number | null;
+  store_name?: string | null;
+  store_pickup_reward_pct?: number | null;
+  wallet_balance: number;
+  timezone: string;
+  is_active: boolean;
+  created_at_utc: string;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  expires_in_seconds: number;
+  user: User;
+}
+
+export interface Store {
+  store_id: number;
+  store_name: string;
+  address: string;
+  area: string;
+  city: string;
+  opening_hours: string | null;
+  description: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  pickup_reward_pct: number;
+  is_active: boolean;
+}
+
+export interface Category {
+  category_id: number;
+  category_name: string;
+  description: string | null;
+}
+
+export interface StoreInventoryItem {
+  store_inventory_id: number;
+  store_id: number;
+  product_id: number;
+  product_name: string;
+  description: string | null;
+  category_id: number;
+  category_name: string;
+  unit_of_measure: string;
+  image_reference: string | null;
+  available_quantity: number;
+  unit_price: number;
+  is_available: boolean;
+  currency_code: string;
+}
+
+export interface NearbyStoreSuggestion {
+  store_id: number;
+  store_name: string;
+  address: string;
+  area: string;
+  city: string;
+  opening_hours: string | null;
+  distance_value: number;
+  distance_unit: string;
+  is_distance_estimate: boolean;
+  available_quantity: number;
+  unit_price: number;
+  currency_code: string;
+}
+
+export interface NearbyStoresResponse {
+  product_id: number;
+  product_name: string;
+  reference_store_id: number | null;
+  search_enabled: boolean;
+  max_radius_km: number;
+  distance_unit: string;
+  inventory_disclaimer: string;
+  suggestions: NearbyStoreSuggestion[];
+}
+
+export interface OrderItemInput {
+  product_id: number;
+  quantity: number;
+  notes?: string | null;
+}
+
+export interface OrderItem {
+  order_item_id: number;
+  product_id: number;
+  product_name_snapshot: string;
+  unit_of_measure_snapshot: string;
+  quantity: number;
+  unit_price_snapshot: number;
+  line_total: number;
+  notes: string | null;
+}
+
+export interface Order {
+  order_id: number;
+  order_reference: string;
+  user_id: number;
+  store_id: number;
+  store_name: string;
+  status: string;
+  currency_code: string;
+  subtotal: number;
+  discount_total: number;
+  tax_total: number;
+  grand_total: number;
+  fulfillment_type: 'delivery' | 'pickup';
+  travel_mode: 'standard' | 'walk_or_cycle';
+  pickup_reward_pct_snapshot: number;
+  pickup_reward_amount: number;
+  green_bonus_pct_snapshot: number;
+  green_bonus_amount: number;
+  green_bonus_status: 'none' | 'pending_verification' | 'verified' | 'rejected';
+  wallet_amount_used: number;
+  item_count: number;
+  created_at_utc: string;
+  updated_at_utc: string;
+  items: OrderItem[];
+}
+
+export interface OrderSummary {
+  order_id: number;
+  order_reference: string;
+  store_id: number;
+  store_name: string;
+  status: string;
+  currency_code: string;
+  grand_total: number;
+  fulfillment_type: 'delivery' | 'pickup';
+  travel_mode: 'standard' | 'walk_or_cycle';
+  pickup_reward_amount: number;
+  green_bonus_amount: number;
+  green_bonus_status: 'none' | 'pending_verification' | 'verified' | 'rejected';
+  wallet_amount_used: number;
+  item_count: number;
+  created_at_utc: string;
+  updated_at_utc: string;
+}
+
+export interface SpendingOverview {
+  currency_code: string;
+  timezone: string;
+  current_month_label: string;
+  current_month_spend: number;
+  current_month_orders: number;
+  previous_month_label: string;
+  previous_month_spend: number;
+  previous_month_orders: number;
+  month_over_month_change_pct: number | null;
+  average_order_value: number;
+  total_order_count: number;
+}
+
+export interface DashboardData {
+  user_full_name: string;
+  timezone: string;
+  server_utc_time: string;
+  wallet_balance: number;
+  total_pickup_savings: number;
+  recent_orders: OrderSummary[];
+  spending_overview: SpendingOverview;
+}
+
+export interface MonthlySpendingPoint {
+  year: number;
+  month: number;
+  month_label: string;
+  total_spend: number;
+  order_count: number;
+  average_order_value: number;
+}
+
+export interface CategorySpendingItem {
+  category_name: string;
+  total_spend: number;
+  item_count: number;
+}
+
+export interface OrderSpendingItem {
+  order_id: number;
+  order_reference: string;
+  store_id: number;
+  store_name: string;
+  status: string;
+  currency_code: string;
+  subtotal: number;
+  tax_total: number;
+  grand_total: number;
+  item_count: number;
+  created_at_utc: string;
+}
+
+export interface MonthlySpendingResponse {
+  currency_code: string;
+  timezone: string;
+  excludes_cancelled: boolean;
+  selected_year: number;
+  selected_month: number;
+  current_month_spend: number;
+  previous_month_spend: number;
+  month_over_month_change_pct: number | null;
+  selected_month_order_count: number;
+  selected_month_average_order_value: number;
+  monthly_breakdown: MonthlySpendingPoint[];
+  category_breakdown: CategorySpendingItem[];
+  orders: OrderSpendingItem[];
+}
