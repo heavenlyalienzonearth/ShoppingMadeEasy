@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     NEARBY_STORE_SEARCH_RADIUS_KM: float = Field(default=2.0, gt=0.0, le=500.0)
     NEARBY_STORE_MAX_RESULTS: int = Field(default=5, ge=1, le=50)
     INVENTORY_MIN_AVAILABLE_QUANTITY: int = Field(default=1, ge=1, le=10000)
+    INVENTORY_LOW_STOCK_THRESHOLD: int = Field(default=10, ge=1, le=1000)
+    INVENTORY_DEFAULT_RESTOCK_QTY: int = Field(default=25, ge=1, le=10000)
     STORE_DISTANCE_UNIT: Literal["km", "m"] = "km"
     NEARBY_DEFAULT_REFERENCE_LAT: float = Field(default=12.9716, ge=-90.0, le=90.0)
     NEARBY_DEFAULT_REFERENCE_LNG: float = Field(default=77.5946, ge=-180.0, le=180.0)
@@ -98,6 +100,7 @@ class Settings(BaseSettings):
     ORDER_ALLOW_DELETE: bool = True
     ORDER_DELETE_MODE: Literal["soft", "hard"] = "soft"
     ORDER_TAX_RATE: float = Field(default=0.05, ge=0.0, le=0.5)
+    ORDER_EDIT_CUTOFF_HOURS: int = Field(default=3, ge=0, le=168)
     WALLET_PICKUP_MIN_PCT: float = Field(default=0.2, ge=0.0, le=10.0)
     WALLET_PICKUP_MAX_PCT: float = Field(default=1.0, ge=0.2, le=10.0)
     WALLET_PICKUP_DEFAULT_PCT: float = Field(default=1.0, ge=0.2, le=10.0)

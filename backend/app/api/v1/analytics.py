@@ -30,6 +30,7 @@ def get_public_config(settings: Settings = Depends(get_settings)) -> PublicConfi
         order_allow_delete=settings.ORDER_ALLOW_DELETE,
         order_delete_mode=settings.ORDER_DELETE_MODE,
         order_tax_rate=settings.ORDER_TAX_RATE,
+        order_edit_cutoff_hours=settings.ORDER_EDIT_CUTOFF_HOURS,
         nearby_store_search_enabled=settings.NEARBY_STORE_SEARCH_ENABLED,
         nearby_store_search_radius_km=settings.NEARBY_STORE_SEARCH_RADIUS_KM,
         store_distance_unit=settings.STORE_DISTANCE_UNIT,

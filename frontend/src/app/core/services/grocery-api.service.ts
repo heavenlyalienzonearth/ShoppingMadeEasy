@@ -5,13 +5,17 @@ import { environment } from '../../../environments/environment';
 import {
   Category,
   DashboardData,
+  InventoryUploadResult,
   MonthlySpendingResponse,
   NearbyStoresResponse,
   Order,
   OrderItemInput,
   OrderSummary,
+  ProductSearchItem,
+  ProductStoreComparison,
   Store,
   StoreInventoryItem,
+  StoreOwnerInventorySummary,
 } from '../models/api.models';
 
 @Injectable({ providedIn: 'root' })
@@ -50,6 +54,15 @@ export class GroceryApiService {
     return this.http.get<NearbyStoresResponse>(`${this.base}/products/${productId}/nearby-stores`, { params });
   }
 
+  searchProducts(search: string): Observable<ProductSearchItem[]> {
+    const params = new HttpParams().set('search', search);
+    return this.http.get<ProductSearchItem[]>(`${this.base}/products`, { params });
+  }
+
+  compareProductAcrossStores(productId: number): Observable<ProductStoreComparison> {
+    return this.http.get<ProductStoreComparison>(`${this.base}/products/${productId}/compare-stores`);
+  }
+
   listOrders(): Observable<OrderSummary[]> {
     return this.http.get<OrderSummary[]>(`${this.base}/orders`);
   }
@@ -64,6 +77,7 @@ export class GroceryApiService {
     fulfillment_type?: 'delivery' | 'pickup';
     travel_mode?: 'standard' | 'walk_or_cycle';
     use_wallet?: boolean;
+    scheduled_delivery_at_utc?: string | null;
   }): Observable<Order> {
     return this.http.post<Order>(`${this.base}/orders`, payload);
   }
@@ -113,5 +127,40 @@ export class GroceryApiService {
     return this.http.post<Order>(`${this.base}/store-owner/orders/${orderId}/verify-green-travel`, {
       approved,
     });
+  }
+
+  getStoreOwnerInventory(threshold?: number): Observable<StoreOwnerInventorySummary> {
+    let params = new HttpParams();
+    if (threshold != null) params = params.set('threshold', threshold);
+    return this.http.get<StoreOwnerInventorySummary>(`${this.base}/store-owner/inventory`, { params });
+  }
+
+  downloadSupplierInvoicePdf(
+    supplierName: string,
+    items: { product_id: number; order_quantity: number }[]
+  ): Observable<Blob> {
+    return this.http.post(
+      `${this.base}/store-owner/supplier-invoice`,
+      { supplier_name: supplierName, items },
+      { responseType: 'blob' }
+    );
+  }
+
+  downloadExcelTemplate(): Observable<Blob> {
+    return this.http.get(`${this.base}/store-owner/inventory/excel-template`, {
+      responseType: 'blob',
+    });
+  }
+
+  uploadInventoryExcel(file: File): Observable<InventoryUploadResult> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<InventoryUploadResult>(`${this.base}/store-owner/inventory/upload-excel`, form);
+  }
+
+  uploadInventoryPdf(file: File): Observable<InventoryUploadResult> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<InventoryUploadResult>(`${this.base}/store-owner/inventory/upload-pdf`, form);
   }
 }

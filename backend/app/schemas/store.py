@@ -32,6 +32,7 @@ class ProductResponse(BaseModel):
     category_name: str
     unit_of_measure: str
     image_reference: str | None
+    is_seasonal: bool = False
     is_active: bool
 
 
@@ -48,6 +49,7 @@ class StoreInventoryItemResponse(BaseModel):
     available_quantity: int
     unit_price: Decimal
     is_available: bool
+    is_seasonal: bool = False
     currency_code: str
 
 
@@ -75,3 +77,25 @@ class NearbyStoresResponse(BaseModel):
     distance_unit: str
     inventory_disclaimer: str
     suggestions: list[NearbyStoreSuggestionResponse]
+
+
+class StorePriceComparisonItem(BaseModel):
+    store_id: int
+    store_name: str
+    area: str
+    city: str
+    address: str
+    unit_price: Decimal
+    currency_code: str
+    available_quantity: int
+    is_available: bool
+    pickup_reward_pct: Decimal
+    is_best_price: bool = False
+
+
+class ProductStoreComparisonResponse(BaseModel):
+    product_id: int
+    product_name: str
+    unit_of_measure: str
+    category_name: str
+    stores: list[StorePriceComparisonItem]

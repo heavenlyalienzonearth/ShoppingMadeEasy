@@ -15,6 +15,7 @@ class PublicConfigResponse(BaseModel):
     order_allow_delete: bool
     order_delete_mode: str
     order_tax_rate: float
+    order_edit_cutoff_hours: int
     nearby_store_search_enabled: bool
     nearby_store_search_radius_km: float
     store_distance_unit: str

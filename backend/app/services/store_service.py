@@ -12,7 +12,9 @@ from app.schemas.store import (
     NearbyStoreSuggestionResponse,
     NearbyStoresResponse,
     ProductResponse,
+    ProductStoreComparisonResponse,
     StoreInventoryItemResponse,
+    StorePriceComparisonItem,
     StoreResponse,
 )
 
@@ -129,6 +131,7 @@ def list_products(
             category_name=p.category.CategoryName,
             unit_of_measure=p.UnitOfMeasure,
             image_reference=p.ImageReference,
+            is_seasonal=p.IsSeasonal,
             is_active=p.IsActive,
         )
         for p in products
@@ -173,6 +176,7 @@ def get_store_inventory(
             available_quantity=inv.AvailableQuantity,
             unit_price=inv.UnitPrice,
             is_available=inv.AvailableQuantity >= min_qty,
+            is_seasonal=inv.product.IsSeasonal,
             currency_code=settings.ORDER_CURRENCY,
         )
         for inv in rows
@@ -292,4 +296,59 @@ def find_nearby_stores_with_product(
         distance_unit=settings.STORE_DISTANCE_UNIT,
         inventory_disclaimer=SAMPLE_INVENTORY_DISCLAIMER,
         suggestions=limited,
+    )
+
+
+def compare_product_across_stores(
+    db: Session,
+    product_id: int,
+    settings: Settings,
+) -> ProductStoreComparisonResponse:
+    product = db.scalar(
+        select(Product)
+        .options(joinedload(Product.category))
+        .where(Product.ProductId == product_id, Product.IsActive == True)  # noqa: E712
+    )
+    if not product:
+        raise NotFoundError("Product not found.", code="PRODUCT_NOT_FOUND")
+
+    inv_rows = db.scalars(
+        select(StoreInventory)
+        .join(Store, StoreInventory.StoreId == Store.StoreId)
+        .options(joinedload(StoreInventory.store))
+        .where(StoreInventory.ProductId == product_id, Store.IsActive == True)  # noqa: E712
+        .order_by(StoreInventory.UnitPrice.asc(), Store.StoreName.asc())
+    ).all()
+
+    min_qty = settings.INVENTORY_MIN_AVAILABLE_QUANTITY
+    in_stock_prices = [inv.UnitPrice for inv in inv_rows if inv.AvailableQuantity >= min_qty]
+    best_price = min(in_stock_prices) if in_stock_prices else None
+
+    stores_list = [
+        StorePriceComparisonItem(
+            store_id=inv.store.StoreId,
+            store_name=inv.store.StoreName,
+            area=inv.store.Area,
+            city=inv.store.City,
+            address=inv.store.Address,
+            unit_price=inv.UnitPrice,
+            currency_code=settings.ORDER_CURRENCY,
+            available_quantity=inv.AvailableQuantity,
+            is_available=inv.AvailableQuantity >= min_qty,
+            pickup_reward_pct=inv.store.PickupRewardPct,
+            is_best_price=(
+                best_price is not None
+                and inv.AvailableQuantity >= min_qty
+                and inv.UnitPrice == best_price
+            ),
+        )
+        for inv in inv_rows
+    ]
+
+    return ProductStoreComparisonResponse(
+        product_id=product.ProductId,
+        product_name=product.ProductName,
+        unit_of_measure=product.UnitOfMeasure,
+        category_name=product.category.CategoryName,
+        stores=stores_list,
     )

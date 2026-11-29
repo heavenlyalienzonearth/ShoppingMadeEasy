@@ -1,15 +1,24 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ConfigService } from '../../core/services/config.service';
+import { DraftCartService } from '../../core/services/draft-cart.service';
 import { GroceryApiService } from '../../core/services/grocery-api.service';
-import { DashboardData, OrderSummary } from '../../core/models/api.models';
+import {
+  DashboardData,
+  OrderSummary,
+  ProductSearchItem,
+  ProductStoreComparison,
+  StorePriceComparisonItem,
+} from '../../core/models/api.models';
 import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
+import { PickupReminderModalComponent } from '../../shared/components/pickup-reminder-modal.component';
 
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterLink, ConfirmDialogComponent],
+  imports: [CommonModule, FormsModule, RouterLink, ConfirmDialogComponent, PickupReminderModalComponent],
   template: `
     <div class="page">
       @if (loading()) {
@@ -76,6 +85,101 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
           </div>
         </section>
 
+        <section class="card compare-card" aria-label="Compare product prices across stores">
+          <div class="section-head">
+            <div>
+              <h2>Compare Product Prices Across Stores</h2>
+              <p class="compare-sub">Type at least 3 characters of a product name to compare prices across all stores before ordering.</p>
+            </div>
+          </div>
+
+          <div class="compare-search-wrap">
+            <label for="compare-search" class="sr-only">Search product to compare</label>
+            <input
+              id="compare-search"
+              type="search"
+              class="form-control"
+              placeholder="Type at least 3 characters (e.g. Basmati, Spinach, Milk)..."
+              [ngModel]="compareQuery()"
+              (ngModelChange)="onCompareQueryChange($event)"
+            />
+
+            @if (compareSuggestions().length > 0) {
+              <ul class="compare-dropdown" role="listbox" aria-label="Matching products">
+                @for (p of compareSuggestions(); track p.product_id) {
+                  <li>
+                    <button type="button" class="dropdown-item" (click)="selectProductToCompare(p)">
+                      <span><strong>{{ p.product_name }}</strong> ({{ p.unit_of_measure }})</span>
+                      <span class="cat-pill">{{ p.category_name }}</span>
+                    </button>
+                  </li>
+                }
+              </ul>
+            } @else if (compareQuery().trim().length >= 3 && !searchingCompare() && !selectedComparison()) {
+              <p class="muted compare-empty">No products found matching "{{ compareQuery() }}".</p>
+            }
+          </div>
+
+          @if (loadingComparison()) {
+            <p class="muted">Comparing prices across stores...</p>
+          } @else {
+            @if (selectedComparison(); as cmp) {
+            <div class="cmp-header">
+              <div>
+                <strong>{{ cmp.product_name }}</strong> · {{ cmp.unit_of_measure }} · {{ cmp.category_name }}
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="clearComparison()">Clear</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Store</th>
+                    <th>Area</th>
+                    <th>Price</th>
+                    <th>Stock</th>
+                    <th>Pickup Reward</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (st of cmp.stores; track st.store_id) {
+                    <tr [class.best-row]="st.is_best_price">
+                      <td>
+                        <strong>{{ st.store_name }}</strong>
+                        @if (st.is_best_price) {
+                          <span class="best-pill">Best Price</span>
+                        }
+                      </td>
+                      <td>{{ st.area }}, {{ st.city }}</td>
+                      <td><strong>{{ st.currency_code }} {{ st.unit_price | number:'1.2-2' }}</strong></td>
+                      <td>
+                        @if (st.is_available) {
+                          <span class="stock-ok">{{ st.available_quantity }} in stock</span>
+                        } @else {
+                          <span class="stock-out">Out of stock</span>
+                        }
+                      </td>
+                      <td>+{{ st.pickup_reward_pct }}% wallet</td>
+                      <td>
+                        <button
+                          type="button"
+                          class="btn btn-primary btn-sm"
+                          [disabled]="!st.is_available"
+                          (click)="orderFromComparedStore(cmp, st)"
+                        >
+                          Order from This Store
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            }
+          }
+        </section>
+
         <section class="card">
           <div class="section-head">
             <h2>Recent Orders</h2>
@@ -112,7 +216,12 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
                       <td><strong>{{ o.order_reference }}</strong></td>
                       <td>{{ o.store_name }}</td>
                       <td>{{ formatInTimezone(o.created_at_utc, d.timezone) }}</td>
-                      <td><span class="badge" [class]="'badge-' + o.status">{{ o.status }}</span></td>
+                      <td>
+                        <span class="badge" [class]="'badge-' + o.status">{{ o.status }}</span>
+                        @if (o.scheduled_delivery_at_utc) {
+                          <div class="sched-note">Delivery: {{ formatInTimezone(o.scheduled_delivery_at_utc, d.timezone) }}</div>
+                        }
+                      </td>
                       <td>{{ o.item_count }}</td>
                       <td>
                         @if (o.fulfillment_type === 'pickup') {
@@ -133,6 +242,7 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
                       <td>{{ o.currency_code }} {{ o.grand_total | number:'1.2-2' }}</td>
                       <td class="actions-cell">
                         <a [routerLink]="['/orders', o.order_id]" class="btn btn-secondary btn-sm">View</a>
+                        <button type="button" class="btn btn-secondary btn-sm" (click)="tryEdit(o)">Edit</button>
                         <button type="button" class="btn btn-secondary btn-sm" (click)="duplicate(o)">Duplicate</button>
                         @if (config.config()?.order_allow_delete ?? true) {
                           <button type="button" class="btn btn-danger btn-sm" (click)="confirmDelete(o)">Delete</button>
@@ -155,6 +265,15 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
         confirmLabel="Yes, Remove Order"
         (confirmed)="executeDelete()"
         (cancelled)="pendingDelete.set(null)"
+      />
+
+      <app-pickup-reminder-modal
+        [open]="lockedOrderModal() !== null"
+        [orderRef]="lockedOrderModal()?.order_reference ?? ''"
+        [cutoffHours]="config.config()?.order_edit_cutoff_hours ?? 3"
+        [pickupRewardPct]="lockedOrderModal()?.store_pickup_reward_pct ?? 1"
+        [greenBonusPct]="config.config()?.wallet_green_travel_bonus_pct ?? 0.3"
+        (closed)="lockedOrderModal.set(null)"
       />
     </div>
   `,
@@ -248,10 +367,68 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
     .pending-note { color: var(--warning); font-size: 0.76rem; }
     .verified-note { color: var(--primary); font-size: 0.76rem; }
     .muted { color: var(--text-muted); font-size: 0.84rem; }
+    .sched-note { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem; }
+    .compare-sub { margin: 0.2rem 0 0; font-size: 0.86rem; color: var(--text-muted); }
+    .compare-search-wrap { position: relative; max-width: 540px; margin-bottom: 0.75rem; }
+    .compare-dropdown {
+      list-style: none;
+      margin: 0.35rem 0 0;
+      padding: 0.35rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+      max-height: 240px;
+      overflow-y: auto;
+    }
+    .dropdown-item {
+      width: 100%;
+      border: none;
+      background: transparent;
+      padding: 0.55rem 0.7rem;
+      border-radius: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      text-align: left;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .dropdown-item:hover { background: var(--primary-soft); }
+    .cat-pill {
+      font-size: 0.74rem;
+      background: var(--surface-alt);
+      padding: 0.12rem 0.5rem;
+      border-radius: 999px;
+      color: var(--text-muted);
+    }
+    .compare-empty { margin-top: 0.45rem; }
+    .cmp-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.75rem;
+      padding: 0.55rem 0.85rem;
+      background: var(--surface-alt);
+      border-radius: var(--radius-sm);
+    }
+    .best-row { background: #f2fbf6; }
+    .best-pill {
+      margin-left: 0.45rem;
+      background: var(--primary);
+      color: #fff;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+    }
+    .stock-ok { color: var(--primary); font-weight: 600; font-size: 0.84rem; }
+    .stock-out { color: var(--danger); font-weight: 600; font-size: 0.84rem; }
   `],
 })
 export class DashboardComponent implements OnInit, OnDestroy {
   private readonly api = inject(GroceryApiService);
+  private readonly cart = inject(DraftCartService);
   private readonly router = inject(Router);
   readonly config = inject(ConfigService);
 
@@ -261,6 +438,13 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly data = signal<DashboardData | null>(null);
   readonly liveClock = signal('');
   readonly pendingDelete = signal<OrderSummary | null>(null);
+  readonly lockedOrderModal = signal<OrderSummary | null>(null);
+
+  readonly compareQuery = signal('');
+  readonly searchingCompare = signal(false);
+  readonly compareSuggestions = signal<ProductSearchItem[]>([]);
+  readonly loadingComparison = signal(false);
+  readonly selectedComparison = signal<ProductStoreComparison | null>(null);
 
   private clockTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -318,6 +502,14 @@ export class DashboardComponent implements OnInit, OnDestroy {
     }
   }
 
+  tryEdit(order: OrderSummary): void {
+    if (order.is_editable_now === false) {
+      this.lockedOrderModal.set(order);
+      return;
+    }
+    this.router.navigate(['/orders', order.order_id]);
+  }
+
   duplicate(order: OrderSummary): void {
     this.actionError.set(null);
     this.api.duplicateOrder(order.order_id).subscribe({
@@ -342,6 +534,73 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.pendingDelete.set(null);
         this.actionError.set(err?.error?.error?.message || 'Failed to delete order.');
       },
+    });
+  }
+
+  onCompareQueryChange(query: string): void {
+    this.compareQuery.set(query);
+    const trimmed = query.trim();
+    if (trimmed.length < 3) {
+      this.compareSuggestions.set([]);
+      return;
+    }
+    this.searchingCompare.set(true);
+    this.api.searchProducts(trimmed).subscribe({
+      next: (items) => {
+        this.compareSuggestions.set(items);
+        this.searchingCompare.set(false);
+      },
+      error: () => {
+        this.compareSuggestions.set([]);
+        this.searchingCompare.set(false);
+      },
+    });
+  }
+
+  selectProductToCompare(prod: ProductSearchItem): void {
+    this.compareQuery.set(prod.product_name);
+    this.compareSuggestions.set([]);
+    this.loadingComparison.set(true);
+    this.api.compareProductAcrossStores(prod.product_id).subscribe({
+      next: (res) => {
+        this.selectedComparison.set(res);
+        this.loadingComparison.set(false);
+      },
+      error: () => {
+        this.loadingComparison.set(false);
+      },
+    });
+  }
+
+  clearComparison(): void {
+    this.compareQuery.set('');
+    this.compareSuggestions.set([]);
+    this.selectedComparison.set(null);
+  }
+
+  orderFromComparedStore(cmp: ProductStoreComparison, st: StorePriceComparisonItem): void {
+    this.api.getStore(st.store_id).subscribe((store) => {
+      this.cart.clear();
+      this.cart.selectStore(store);
+      this.cart.addItem(
+        {
+          store_inventory_id: 0,
+          store_id: st.store_id,
+          product_id: cmp.product_id,
+          product_name: cmp.product_name,
+          description: null,
+          category_id: 0,
+          category_name: cmp.category_name,
+          unit_of_measure: cmp.unit_of_measure,
+          image_reference: null,
+          available_quantity: st.available_quantity,
+          unit_price: st.unit_price,
+          is_available: st.is_available,
+          currency_code: st.currency_code,
+        },
+        1
+      );
+      this.router.navigate(['/new-order']);
     });
   }
 }

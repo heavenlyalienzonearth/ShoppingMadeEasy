@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -112,3 +113,77 @@ def test_nearby_store_search_respects_configurable_radius(db_session: Session) -
         assert res_6km.status_code == 200
         names_6km = {s["store_name"] for s in res_6km.json()["suggestions"]}
         assert "UrbanPantry Koramangala" in names_6km
+
+
+def test_scheduled_delivery_3h_edit_cutoff(client: TestClient) -> None:
+    token = register_and_login(client, email="sched@example.com", full_name="Scheduled User")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    stores = client.get("/api/v1/stores", headers=headers).json()
+    freshmart = next(s for s in stores if s["store_name"] == "FreshMart Indiranagar")
+    inv = client.get(f"/api/v1/stores/{freshmart['store_id']}/inventory", headers=headers).json()
+    spinach = next(i for i in inv if i["product_name"] == "Organic Baby Spinach")
+
+    # 1. Order scheduled 3 days in the future -> editable
+    three_days_later = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+    o_future = client.post(
+        "/api/v1/orders",
+        headers=headers,
+        json={
+            "store_id": freshmart["store_id"],
+            "items": [{"product_id": spinach["product_id"], "quantity": 1}],
+            "fulfillment_type": "delivery",
+            "scheduled_delivery_at_utc": three_days_later,
+        },
+    )
+    assert o_future.status_code == 201, o_future.text
+    assert o_future.json()["is_editable_now"] is True
+
+    edit_ok = client.put(
+        f"/api/v1/orders/{o_future.json()['order_id']}",
+        headers=headers,
+        json={"items": [{"product_id": spinach["product_id"], "quantity": 2}]},
+    )
+    assert edit_ok.status_code == 200
+
+    # 2. Order scheduled 2 hours from now (within 3-hour cutoff) -> locked for editing
+    two_hours_later = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    o_soon = client.post(
+        "/api/v1/orders",
+        headers=headers,
+        json={
+            "store_id": freshmart["store_id"],
+            "items": [{"product_id": spinach["product_id"], "quantity": 1}],
+            "fulfillment_type": "delivery",
+            "scheduled_delivery_at_utc": two_hours_later,
+        },
+    )
+    assert o_soon.status_code == 201, o_soon.text
+    assert o_soon.json()["is_editable_now"] is False
+
+    edit_locked = client.put(
+        f"/api/v1/orders/{o_soon.json()['order_id']}",
+        headers=headers,
+        json={"items": [{"product_id": spinach["product_id"], "quantity": 3}]},
+    )
+    assert edit_locked.status_code == 400
+    assert edit_locked.json()["error"]["code"] == "ORDER_EDIT_CUTOFF_PASSED"
+
+
+def test_compare_product_prices_across_stores(client: TestClient) -> None:
+    token = register_and_login(client, email="compare@example.com", full_name="Compare User")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # Search with 3+ characters ("Bas" -> "Aged Basmati Rice", > 300 INR)
+    prods = client.get("/api/v1/products", params={"search": "Bas"}, headers=headers).json()
+    rice = next(p for p in prods if p["product_name"] == "Aged Basmati Rice")
+
+    cmp_res = client.get(f"/api/v1/products/{rice['product_id']}/compare-stores", headers=headers)
+    assert cmp_res.status_code == 200, cmp_res.text
+    data = cmp_res.json()
+    assert data["product_name"] == "Aged Basmati Rice"
+    assert len(data["stores"]) == 5
+    # Sorted by unit_price ascending
+    prices = [Decimal(str(s["unit_price"])) for s in data["stores"]]
+    assert prices == sorted(prices)
+    assert any(s["is_best_price"] is True for s in data["stores"])

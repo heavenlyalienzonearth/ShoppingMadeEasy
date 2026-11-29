@@ -1,0 +1,424 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from io import BytesIO
+import re
+import secrets
+
+from fpdf import FPDF
+import openpyxl
+from pypdf import PdfReader
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, joinedload
+
+from app.core.config import Settings
+from app.core.exceptions import AppError, NotFoundError
+from app.models import Product, ProductCategory, Store, StoreInventory
+from app.schemas.store import StoreInventoryItemResponse
+from app.services.store_service import get_store_inventory
+
+
+@dataclass
+class ParsedInventoryRow:
+    product_name: str
+    quantity: int
+    unit_price: Decimal
+    unit_of_measure: str = "1 unit"
+    category_name: str = "Seasonal & New"
+    description: str | None = None
+    is_seasonal: bool = False
+
+
+def _quantize(val: Decimal) -> Decimal:
+    return val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def get_store_inventory_summary(
+    db: Session,
+    store_id: int,
+    settings: Settings,
+    threshold: int | None = None,
+) -> dict:
+    effective_threshold = threshold if threshold is not None else settings.INVENTORY_LOW_STOCK_THRESHOLD
+    items: list[StoreInventoryItemResponse] = get_store_inventory(db, store_id, settings)
+    low_stock = [
+        {
+            **item.model_dump(),
+            "recommended_order_qty": settings.INVENTORY_DEFAULT_RESTOCK_QTY,
+        }
+        for item in items
+        if item.available_quantity < effective_threshold
+    ]
+    return {
+        "store_id": store_id,
+        "low_stock_threshold": effective_threshold,
+        "default_restock_quantity": settings.INVENTORY_DEFAULT_RESTOCK_QTY,
+        "total_products_count": len(items),
+        "low_stock_count": len(low_stock),
+        "available_products": [item.model_dump() for item in items],
+        "low_stock_products": low_stock,
+    }
+
+
+def generate_supplier_invoice_pdf(
+    db: Session,
+    store_id: int,
+    items: list[dict],
+    supplier_name: str,
+    settings: Settings,
+) -> tuple[bytes, str]:
+    store = db.scalar(select(Store).where(Store.StoreId == store_id, Store.IsActive == True))  # noqa: E712
+    if not store:
+        raise NotFoundError("Store not found.", code="STORE_NOT_FOUND")
+    if not items:
+        raise AppError("Select at least one product to generate a supplier invoice.", code="EMPTY_INVOICE")
+
+    product_ids = [int(i["product_id"]) for i in items]
+    inv_rows = db.scalars(
+        select(StoreInventory)
+        .options(joinedload(StoreInventory.product))
+        .where(StoreInventory.StoreId == store_id, StoreInventory.ProductId.in_(product_ids))
+    ).all()
+    inv_map = {row.ProductId: row for row in inv_rows}
+
+    invoice_ref = f"SUP-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{secrets.token_hex(2).upper()}"
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=15)
+
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.cell(0, 10, f"{settings.APP_NAME} - Supplier Restock Invoice", ln=True)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 6, f"Invoice Ref: {invoice_ref}   |   Date (UTC): {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')}", ln=True)
+    pdf.cell(0, 6, f"Store: {store.StoreName} ({store.Area}, {store.City})", ln=True)
+    pdf.cell(0, 6, f"Supplier: {supplier_name}", ln=True)
+    pdf.ln(5)
+
+    # Table header
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.set_fill_color(230, 244, 237)
+    pdf.cell(68, 8, "Product Name", border=1, fill=True)
+    pdf.cell(24, 8, "Unit", border=1, fill=True)
+    pdf.cell(22, 8, "In Stock", border=1, align="R", fill=True)
+    pdf.cell(22, 8, "Order Qty", border=1, align="R", fill=True)
+    pdf.cell(26, 8, "Unit Price", border=1, align="R", fill=True)
+    pdf.cell(28, 8, "Line Total", border=1, align="R", fill=True, ln=True)
+
+    pdf.set_font("Helvetica", "", 9)
+    grand_total = Decimal("0.00")
+    for req in items:
+        pid = int(req["product_id"])
+        qty = int(req["order_quantity"])
+        if qty <= 0:
+            continue
+        inv = inv_map.get(pid)
+        if not inv:
+            raise AppError(f"Product ID {pid} not found in store inventory.", code="PRODUCT_NOT_FOUND")
+        unit_price = _quantize(inv.UnitPrice)
+        line_total = _quantize(unit_price * qty)
+        grand_total += line_total
+
+        name = inv.product.ProductName[:34]
+        unit = inv.product.UnitOfMeasure[:12]
+        pdf.cell(68, 7, name, border=1)
+        pdf.cell(24, 7, unit, border=1)
+        pdf.cell(22, 7, str(inv.AvailableQuantity), border=1, align="R")
+        pdf.cell(22, 7, str(qty), border=1, align="R")
+        pdf.cell(26, 7, f"{settings.ORDER_CURRENCY} {unit_price:.2f}", border=1, align="R")
+        pdf.cell(28, 7, f"{settings.ORDER_CURRENCY} {line_total:.2f}", border=1, align="R", ln=True)
+
+    pdf.ln(3)
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 8, f"Estimated Invoice Total: {settings.ORDER_CURRENCY} {grand_total:.2f}", align="R", ln=True)
+
+    return bytes(pdf.output()), f"{invoice_ref}.pdf"
+
+
+def generate_excel_template() -> bytes:
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "InventoryUpload"
+    ws.append([
+        "product_name",
+        "category_name",
+        "unit_of_measure",
+        "quantity",
+        "unit_price",
+        "description",
+        "is_seasonal",
+    ])
+    ws.append(["Organic Baby Spinach", "Fresh Produce", "250 g", 30, 65.00, "Refill existing product", "false"])
+    ws.append(["Alphonso Mangoes", "Seasonal & New", "1 kg", 25, 220.00, "Summer seasonal mangoes", "true"])
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _upsert_inventory_rows(
+    db: Session,
+    store_id: int,
+    rows: list[ParsedInventoryRow],
+    settings: Settings,
+) -> dict:
+    if not rows:
+        raise AppError("No valid product rows found in the uploaded file.", code="EMPTY_UPLOAD")
+
+    refilled_count = 0
+    created_count = 0
+    processed_items: list[dict] = []
+
+    try:
+        for row in rows:
+            clean_name = row.product_name.strip()
+            if not clean_name or row.quantity <= 0:
+                continue
+
+            product = db.scalar(
+                select(Product).where(func.lower(Product.ProductName) == clean_name.lower())
+            )
+            if product:
+                if row.is_seasonal and not product.IsSeasonal:
+                    product.IsSeasonal = True
+                inv = db.scalar(
+                    select(StoreInventory).where(
+                        StoreInventory.StoreId == store_id,
+                        StoreInventory.ProductId == product.ProductId,
+                    )
+                )
+                if inv:
+                    inv.AvailableQuantity += row.quantity
+                    if row.unit_price > Decimal("0.00"):
+                        inv.UnitPrice = _quantize(row.unit_price)
+                else:
+                    price = _quantize(row.unit_price) if row.unit_price > Decimal("0.00") else Decimal("50.00")
+                    inv = StoreInventory(
+                        StoreId=store_id,
+                        ProductId=product.ProductId,
+                        AvailableQuantity=row.quantity,
+                        UnitPrice=price,
+                    )
+                    db.add(inv)
+                refilled_count += 1
+                action = "refilled"
+            else:
+                cat_name = (row.category_name or "Seasonal & New").strip()
+                category = db.scalar(
+                    select(ProductCategory).where(func.lower(ProductCategory.CategoryName) == cat_name.lower())
+                )
+                if not category:
+                    category = ProductCategory(
+                        CategoryName=cat_name,
+                        Description="Added via store owner inventory upload",
+                        IsActive=True,
+                    )
+                    db.add(category)
+                    db.flush()
+
+                product = Product(
+                    ProductName=clean_name,
+                    Description=row.description or f"{clean_name} ({cat_name})",
+                    CategoryId=category.CategoryId,
+                    UnitOfMeasure=(row.unit_of_measure or "1 unit").strip(),
+                    IsSeasonal=row.is_seasonal,
+                    IsActive=True,
+                )
+                db.add(product)
+                db.flush()
+
+                price = _quantize(row.unit_price) if row.unit_price > Decimal("0.00") else Decimal("50.00")
+                inv = StoreInventory(
+                    StoreId=store_id,
+                    ProductId=product.ProductId,
+                    AvailableQuantity=row.quantity,
+                    UnitPrice=price,
+                )
+                db.add(inv)
+                created_count += 1
+                action = "created"
+
+            processed_items.append(
+                {
+                    "product_name": product.ProductName,
+                    "quantity_added": row.quantity,
+                    "unit_price": float(inv.UnitPrice),
+                    "is_seasonal": product.IsSeasonal,
+                    "action": action,
+                }
+            )
+
+        if not processed_items:
+            raise AppError("No valid product rows with positive quantity found.", code="EMPTY_UPLOAD")
+
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "refilled_count": refilled_count,
+        "created_count": created_count,
+        "total_processed": len(processed_items),
+        "currency_code": settings.ORDER_CURRENCY,
+        "items": processed_items,
+    }
+
+
+def process_excel_upload(
+    db: Session, store_id: int, file_bytes: bytes, settings: Settings
+) -> dict:
+    try:
+        wb = openpyxl.load_workbook(BytesIO(file_bytes), data_only=True)
+    except Exception as exc:
+        raise AppError("Invalid Excel (.xlsx) file.", code="INVALID_EXCEL") from exc
+
+    ws = wb.active
+    raw_rows = list(ws.iter_rows(values_only=True))
+    if len(raw_rows) < 2:
+        raise AppError("Excel file must contain a header row and at least one data row.", code="EMPTY_UPLOAD")
+
+    headers = [str(h).strip().lower() if h is not None else "" for h in raw_rows[0]]
+    col_idx = {name: i for i, name in enumerate(headers) if name}
+
+    if "product_name" not in col_idx or "quantity" not in col_idx:
+        raise AppError(
+            "Excel header must include 'product_name' and 'quantity' columns.",
+            code="INVALID_EXCEL_HEADERS",
+        )
+
+    parsed: list[ParsedInventoryRow] = []
+    for row in raw_rows[1:]:
+        if not row or all(cell is None or str(cell).strip() == "" for cell in row):
+            continue
+        name_val = row[col_idx["product_name"]]
+        qty_val = row[col_idx["quantity"]]
+        if name_val is None or qty_val is None:
+            continue
+        try:
+            qty = int(float(qty_val))
+        except (ValueError, TypeError):
+            continue
+        if qty <= 0:
+            continue
+
+        price = Decimal("0.00")
+        if "unit_price" in col_idx and col_idx["unit_price"] < len(row) and row[col_idx["unit_price"]] is not None:
+            try:
+                price = Decimal(str(row[col_idx["unit_price"]]))
+            except InvalidOperation:
+                price = Decimal("0.00")
+
+        cat = "Seasonal & New"
+        if "category_name" in col_idx and col_idx["category_name"] < len(row) and row[col_idx["category_name"]]:
+            cat = str(row[col_idx["category_name"]]).strip()
+
+        unit = "1 unit"
+        if "unit_of_measure" in col_idx and col_idx["unit_of_measure"] < len(row) and row[col_idx["unit_of_measure"]]:
+            unit = str(row[col_idx["unit_of_measure"]]).strip()
+
+        desc = None
+        if "description" in col_idx and col_idx["description"] < len(row) and row[col_idx["description"]]:
+            desc = str(row[col_idx["description"]]).strip()
+
+        is_seasonal = False
+        if "is_seasonal" in col_idx and col_idx["is_seasonal"] < len(row) and row[col_idx["is_seasonal"]] is not None:
+            is_seasonal = str(row[col_idx["is_seasonal"]]).strip().lower() in {"true", "1", "yes", "y"}
+
+        parsed.append(
+            ParsedInventoryRow(
+                product_name=str(name_val).strip(),
+                quantity=qty,
+                unit_price=price,
+                unit_of_measure=unit,
+                category_name=cat,
+                description=desc,
+                is_seasonal=is_seasonal,
+            )
+        )
+
+    return _upsert_inventory_rows(db, store_id, parsed, settings)
+
+
+def process_pdf_invoice_upload(
+    db: Session, store_id: int, file_bytes: bytes, settings: Settings
+) -> dict:
+    try:
+        reader = PdfReader(BytesIO(file_bytes))
+        full_text = "\n".join(page.extract_text() or "" for page in reader.pages)
+    except Exception as exc:
+        raise AppError("Invalid or unreadable PDF file.", code="INVALID_PDF") from exc
+
+    parsed: list[ParsedInventoryRow] = []
+    for raw_line in full_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        lower = line.lower()
+        if any(skip in lower for skip in ("invoice ref", "product name", "estimated invoice total", "supplier:", "store:")):
+            continue
+
+        # Format 1: Delimited with | or ;  (e.g. "Alphonso Mangoes | Seasonal & New | 1 kg | 20 | 220.00 | seasonal")
+        if "|" in line or ";" in line:
+            sep = "|" if "|" in line else ";"
+            parts = [p.strip() for p in line.split(sep) if p.strip()]
+            if len(parts) >= 2:
+                name = parts[0]
+                nums = []
+                is_seasonal = any("seasonal" in p.lower() for p in parts)
+                unit = "1 unit"
+                cat = "Seasonal & New"
+                for p in parts[1:]:
+                    # Match pure numbers (e.g. "12", "240.00", "INR 240.00"), not units like "2 pcs" or "250 g"
+                    num_match = re.fullmatch(r"(?:[A-Z]{3}\s*)?(\d+(?:\.\d{1,2})?)", p.strip())
+                    if num_match:
+                        nums.append(Decimal(num_match.group(1)))
+                    elif "seasonal" not in p.lower():
+                        if cat == "Seasonal & New" and len(parts) >= 4:
+                            cat = p
+                        else:
+                            unit = p
+                if nums:
+                    qty = int(nums[0])
+                    price = nums[1] if len(nums) > 1 else Decimal("0.00")
+                    if qty > 0:
+                        parsed.append(
+                            ParsedInventoryRow(
+                                product_name=name,
+                                quantity=qty,
+                                unit_price=price,
+                                unit_of_measure=unit,
+                                category_name=cat,
+                                is_seasonal=is_seasonal,
+                            )
+                        )
+                        continue
+
+        # Format 2: Generic invoice line ending with "<qty> <price>" (e.g. "Organic Baby Spinach   30   65.00")
+        m = re.match(
+            r"^(?:\d+\.\s*)?([A-Za-z][A-Za-z0-9\s,&'\-\(\)]+?)\s+(\d+)\s+(?:[A-Z]{3}\s*)?(\d+(?:\.\d{1,2})?)\s*(?:\[(seasonal)\])?$",
+            line,
+            flags=re.IGNORECASE,
+        )
+        if m:
+            name = m.group(1).strip()
+            qty = int(m.group(2))
+            price = Decimal(m.group(3))
+            is_seasonal = bool(m.group(4)) or ("seasonal" in lower)
+            if qty > 0:
+                parsed.append(
+                    ParsedInventoryRow(
+                        product_name=name,
+                        quantity=qty,
+                        unit_price=price,
+                        is_seasonal=is_seasonal,
+                    )
+                )
+
+    if not parsed:
+        raise AppError(
+            "Could not extract product line items from the PDF. Ensure lines contain product name, quantity, and unit price.",
+            code="PDF_PARSE_EMPTY",
+        )
+
+    return _upsert_inventory_rows(db, store_id, parsed, settings)

@@ -11,6 +11,7 @@ from app.schemas.store import (
     CategoryResponse,
     NearbyStoresResponse,
     ProductResponse,
+    ProductStoreComparisonResponse,
     StoreInventoryItemResponse,
     StoreResponse,
 )
@@ -88,3 +89,13 @@ def get_nearby_stores(
         latitude=latitude,
         longitude=longitude,
     )
+
+
+@router.get("/products/{product_id}/compare-stores", response_model=ProductStoreComparisonResponse)
+def compare_product_stores(
+    product_id: int,
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> ProductStoreComparisonResponse:
+    return store_service.compare_product_across_stores(db, product_id=product_id, settings=settings)

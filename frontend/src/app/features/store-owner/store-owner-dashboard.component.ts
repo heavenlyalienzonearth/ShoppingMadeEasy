@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { Order } from '../../core/models/api.models';
 import { AuthService } from '../../core/services/auth.service';
 import { GroceryApiService } from '../../core/services/grocery-api.service';
@@ -49,8 +49,101 @@ interface WsOrderEvent {
         <div class="alert alert-error">{{ errorMsg() }}</div>
       }
 
+      <div class="view-tabs" role="tablist" aria-label="Store owner order views">
+        <button
+          type="button"
+          role="tab"
+          class="view-tab"
+          [class.active]="activeView() === 'all'"
+          (click)="activeView.set('all')"
+        >
+          All Live Orders ({{ orders().length }})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="view-tab"
+          [class.active]="activeView() === 'dispatch'"
+          (click)="activeView.set('dispatch')"
+        >
+          Scheduled Dispatch Queue ({{ scheduledCount() }})
+          @if (next3HoursOrders().length > 0) {
+            <span class="urgent-count">{{ next3HoursOrders().length }} urgent</span>
+          }
+        </button>
+      </div>
+
       @if (loading()) {
         <div class="card">Loading store orders...</div>
+      } @else if (activeView() === 'dispatch') {
+        <div class="dispatch-sections">
+          @for (sec of dispatchSections(); track sec.key) {
+            <section class="card dispatch-section" [class]="'section-' + sec.key">
+              <div class="sec-header">
+                <div>
+                  <h2>{{ sec.title }}</h2>
+                  <p class="sec-sub">{{ sec.subtitle }}</p>
+                </div>
+                <span class="sec-badge">{{ sec.orders.length }} orders</span>
+              </div>
+
+              @if (sec.orders.length === 0) {
+                <p class="empty-sec">No orders in this dispatch window.</p>
+              } @else {
+                <div class="orders-grid">
+                  @for (o of sec.orders; track o.order_id) {
+                    <article class="card order-card" [class.highlighted]="highlightedOrderIds().has(o.order_id)">
+                      <div class="order-top">
+                        <div>
+                          <div class="ref-row">
+                            <strong>{{ o.order_reference }}</strong>
+                            <span class="countdown-tag">{{ formatCountdown(o.scheduled_delivery_at_utc!) }}</span>
+                          </div>
+                          <div class="time-text">
+                            Scheduled: <strong>{{ o.scheduled_delivery_at_utc | date:'medium' }}</strong>
+                          </div>
+                        </div>
+                        <span class="badge" [class]="'badge-' + o.status">{{ o.status }}</span>
+                      </div>
+
+                      <ul class="items-list">
+                        @for (item of o.items; track item.order_item_id) {
+                          <li>
+                            <span>{{ item.quantity }}× {{ item.product_name_snapshot }} ({{ item.unit_of_measure_snapshot }})</span>
+                            <span>{{ o.currency_code }} {{ item.line_total | number:'1.2-2' }}</span>
+                          </li>
+                        }
+                      </ul>
+
+                      <div class="order-footer">
+                        <div class="total-text">
+                          Total: <strong>{{ o.currency_code }} {{ o.grand_total | number:'1.2-2' }}</strong>
+                        </div>
+                        <div class="status-actions">
+                          @if (o.status === 'placed') {
+                            <button type="button" class="btn btn-primary btn-sm" (click)="setStatus(o, 'preparing')">
+                              Start Preparing
+                            </button>
+                          }
+                          @if (o.status === 'preparing') {
+                            <button type="button" class="btn btn-primary btn-sm" (click)="setStatus(o, 'ready')">
+                              Mark Ready
+                            </button>
+                          }
+                          @if (o.status === 'ready') {
+                            <button type="button" class="btn btn-secondary btn-sm" (click)="setStatus(o, 'completed')">
+                              Complete
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    </article>
+                  }
+                </div>
+              }
+            </section>
+          }
+        </div>
       } @else if (orders().length === 0) {
         <div class="card empty-state">
           <h2>Waiting for incoming orders...</h2>
@@ -248,6 +341,63 @@ interface WsOrderEvent {
     .sec-btns { display: flex; gap: 0.45rem; }
     .sec-verified { color: var(--primary); font-weight: 700; }
     .sec-rejected { color: var(--danger); font-weight: 700; }
+    .view-tabs { display: flex; gap: 0.65rem; flex-wrap: wrap; }
+    .view-tab {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 0.55rem 1rem;
+      border-radius: var(--radius-sm);
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .view-tab.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    .urgent-count {
+      background: var(--danger);
+      color: #fff;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+      font-size: 0.74rem;
+    }
+    .dispatch-sections { display: flex; flex-direction: column; gap: 1.25rem; }
+    .dispatch-section { border-left: 5px solid var(--border); }
+    .section-next3h { border-left-color: var(--danger); }
+    .section-day1 { border-left-color: var(--accent); }
+    .section-day2 { border-left-color: #1976d2; }
+    .section-future { border-left-color: var(--primary); }
+    .sec-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 1rem;
+      margin-bottom: 0.85rem;
+    }
+    .sec-header h2 { margin: 0 0 0.2rem; font-size: 1.12rem; }
+    .sec-sub { margin: 0; font-size: 0.84rem; color: var(--text-muted); }
+    .sec-badge {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      padding: 0.2rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .empty-sec { margin: 0; color: var(--text-muted); font-size: 0.88rem; }
+    .countdown-tag {
+      background: var(--warning-soft);
+      color: #7c4a00;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 0.1rem 0.45rem;
+      border-radius: 999px;
+    }
     @keyframes pulseIn {
       from { transform: translateY(-6px); opacity: 0; }
       to { transform: translateY(0); opacity: 1; }
@@ -265,24 +415,110 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
   readonly wsConnected = signal(false);
   readonly latestAlert = signal<Order | null>(null);
   readonly highlightedOrderIds = signal<Set<number>>(new Set());
+  readonly activeView = signal<'all' | 'dispatch'>('all');
+  readonly nowMs = signal(Date.now());
 
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private tickTimer: ReturnType<typeof setInterval> | null = null;
   private destroyed = false;
+
+  readonly scheduledDeliveryOrders = computed(() =>
+    this.orders()
+      .filter(
+        (o) =>
+          o.fulfillment_type === 'delivery' &&
+          !!o.scheduled_delivery_at_utc &&
+          o.status !== 'completed' &&
+          o.status !== 'cancelled'
+      )
+      .sort(
+        (a, b) =>
+          new Date(a.scheduled_delivery_at_utc!).getTime() -
+          new Date(b.scheduled_delivery_at_utc!).getTime()
+      )
+  );
+
+  readonly scheduledCount = computed(() => this.scheduledDeliveryOrders().length);
+
+  readonly next3HoursOrders = computed(() => {
+    const now = this.nowMs();
+    const h3 = 3 * 3600 * 1000;
+    return this.scheduledDeliveryOrders().filter((o) => {
+      const diff = new Date(o.scheduled_delivery_at_utc!).getTime() - now;
+      return diff <= h3;
+    });
+  });
+
+  readonly dispatchSections = computed(() => {
+    const now = this.nowMs();
+    const h3 = 3 * 3600 * 1000;
+    const h24 = 24 * 3600 * 1000;
+    const h48 = 48 * 3600 * 1000;
+
+    const list = this.scheduledDeliveryOrders();
+    return [
+      {
+        key: 'next3h',
+        title: '🚨 Next 3 Hours Dispatch',
+        subtitle: 'Orders due within 3 hours — locked for customer edits, prioritize packing & dispatch.',
+        orders: list.filter((o) => new Date(o.scheduled_delivery_at_utc!).getTime() - now <= h3),
+      },
+      {
+        key: 'day1',
+        title: '📦 1 Day Later (3 – 24 Hours)',
+        subtitle: 'Scheduled for delivery within the next 24 hours.',
+        orders: list.filter((o) => {
+          const d = new Date(o.scheduled_delivery_at_utc!).getTime() - now;
+          return d > h3 && d <= h24;
+        }),
+      },
+      {
+        key: 'day2',
+        title: '📅 2 Days Later (24 – 48 Hours)',
+        subtitle: 'Scheduled for delivery between 1 and 2 days from now.',
+        orders: list.filter((o) => {
+          const d = new Date(o.scheduled_delivery_at_utc!).getTime() - now;
+          return d > h24 && d <= h48;
+        }),
+      },
+      {
+        key: 'future',
+        title: '🗓️ Future Delivery (> 2 Days)',
+        subtitle: 'Orders scheduled more than 2 days ahead; automatically move closer as time progresses.',
+        orders: list.filter((o) => new Date(o.scheduled_delivery_at_utc!).getTime() - now > h48),
+      },
+    ];
+  });
 
   ngOnInit(): void {
     void this.sound.unlock();
     this.loadOrders();
     this.connectWebSocket();
+    // Refresh time-bucket placement every 30s so orders move automatically as delivery approaches
+    this.tickTimer = setInterval(() => this.nowMs.set(Date.now()), 30000);
   }
 
   ngOnDestroy(): void {
     this.destroyed = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    if (this.tickTimer) clearInterval(this.tickTimer);
     if (this.socket) {
       this.socket.close();
       this.socket = null;
     }
+  }
+
+  formatCountdown(isoUtc: string): string {
+    const diffMs = new Date(isoUtc).getTime() - this.nowMs();
+    if (diffMs <= 0) return 'Due now';
+    const totalMins = Math.floor(diffMs / 60000);
+    const days = Math.floor(totalMins / (60 * 24));
+    const hours = Math.floor((totalMins % (60 * 24)) / 60);
+    const mins = totalMins % 60;
+    if (days > 0) return `In ${days}d ${hours}h`;
+    if (hours > 0) return `In ${hours}h ${mins}m`;
+    return `In ${mins}m`;
   }
 
   enableAndTestSound(): void {

@@ -68,6 +68,23 @@ Open `http://localhost:4200`.
 - **Walk / Cycle Bonus (`+0.3%`)**: Customers picking up on foot or by bicycle (not 2-wheeler or 4-wheeler) earn an extra `0.3%` wallet bonus (`WALLET_GREEN_TRAVEL_BONUS_PCT`), credited after manual security confirmation on the Store Owner Dashboard (`POST /api/v1/store-owner/orders/{order_id}/verify-green-travel`).
 - **Dashboard Savings**: The customer dashboard displays current **Eco Wallet Balance**, **Total Self-Pickup Savings**, and per-order pickup savings.
 
+## Scheduled Delivery, 3-Hour Cutoff & Store Owner Dispatch Queue
+
+- **Scheduled Delivery Date & Time**: Customers placing a delivery order can choose a future delivery date/time (e.g., 3 days ahead).
+- **3-Hour Edit Cutoff (`ORDER_EDIT_CUTOFF_HOURS=3`)**: Customers can modify their order anytime up to 3 hours before scheduled delivery. Within 3 hours, edits are blocked server-side (`ORDER_EDIT_CUTOFF_PASSED`) and a modal reminds the customer of the health benefits and store pickup discount for future orders.
+- **Scheduled Dispatch Queue**: On `/store-dashboard`, store owners can switch to the **Scheduled Dispatch Queue** organized into 4 live time buckets (**Next 3 Hours Dispatch**, **1 Day Later**, **2 Days Later**, and **Future Delivery > 2 Days**) that automatically transition orders as delivery time approaches.
+
+## Store Owner Inventory & Supplier Management
+
+In the Store Owner **Profile & Settings** (`/profile`):
+- **Available Products & Low-Stock Alerts**: Lists all store products and highlights items below `INVENTORY_LOW_STOCK_THRESHOLD` (default `< 10`) with editable reorder quantities (`INVENTORY_DEFAULT_RESTOCK_QTY=25`).
+- **Supplier Restock Invoice PDF**: Generates a downloadable PDF purchase invoice (`POST /api/v1/store-owner/supplier-invoice`) for low-stock items.
+- **Excel (`.xlsx`) & Paid Invoice (`.pdf`) Uploads**: Refills existing product stock and inserts new/seasonal products (`IsSeasonal`) into the database (`POST /api/v1/store-owner/inventory/upload-excel`, `POST /api/v1/store-owner/inventory/upload-pdf`, and sample template `GET /api/v1/store-owner/inventory/excel-template`).
+
+## Customer Dashboard Price Comparison
+
+- **Compare Product Prices Across Stores**: On `/dashboard`, typing 3 or more characters of a product name displays matching products (`GET /api/v1/products?search=...`). Selecting a product calls `GET /api/v1/products/{product_id}/compare-stores` to list all stores offering that product sorted by price (highlighting **Best Price**, stock availability, and pickup reward %) with a one-click **Order from This Store** action.
+
 ## Running Tests
 
 ```powershell

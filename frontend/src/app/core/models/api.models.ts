@@ -6,6 +6,7 @@ export interface PublicConfig {
   order_allow_delete: boolean;
   order_delete_mode: string;
   order_tax_rate: number;
+  order_edit_cutoff_hours: number;
   nearby_store_search_enabled: boolean;
   nearby_store_search_radius_km: number;
   store_distance_unit: string;
@@ -71,7 +72,70 @@ export interface StoreInventoryItem {
   available_quantity: number;
   unit_price: number;
   is_available: boolean;
+  is_seasonal?: boolean;
   currency_code: string;
+}
+
+export interface ProductSearchItem {
+  product_id: number;
+  product_name: string;
+  description: string | null;
+  category_id: number;
+  category_name: string;
+  unit_of_measure: string;
+  image_reference: string | null;
+  is_seasonal?: boolean;
+  is_active: boolean;
+}
+
+export interface StorePriceComparisonItem {
+  store_id: number;
+  store_name: string;
+  area: string;
+  city: string;
+  address: string;
+  unit_price: number;
+  currency_code: string;
+  available_quantity: number;
+  is_available: boolean;
+  pickup_reward_pct: number;
+  is_best_price: boolean;
+}
+
+export interface ProductStoreComparison {
+  product_id: number;
+  product_name: string;
+  unit_of_measure: string;
+  category_name: string;
+  stores: StorePriceComparisonItem[];
+}
+
+export interface LowStockProductItem extends StoreInventoryItem {
+  recommended_order_qty: number;
+}
+
+export interface StoreOwnerInventorySummary {
+  store_id: number;
+  low_stock_threshold: number;
+  default_restock_quantity: number;
+  total_products_count: number;
+  low_stock_count: number;
+  available_products: StoreInventoryItem[];
+  low_stock_products: LowStockProductItem[];
+}
+
+export interface InventoryUploadResult {
+  refilled_count: number;
+  created_count: number;
+  total_processed: number;
+  currency_code: string;
+  items: {
+    product_name: string;
+    quantity_added: number;
+    unit_price: number;
+    is_seasonal: boolean;
+    action: 'refilled' | 'created';
+  }[];
 }
 
 export interface NearbyStoreSuggestion {
@@ -137,6 +201,9 @@ export interface Order {
   green_bonus_amount: number;
   green_bonus_status: 'none' | 'pending_verification' | 'verified' | 'rejected';
   wallet_amount_used: number;
+  scheduled_delivery_at_utc?: string | null;
+  is_editable_now?: boolean;
+  store_pickup_reward_pct?: number;
   item_count: number;
   created_at_utc: string;
   updated_at_utc: string;
@@ -157,6 +224,9 @@ export interface OrderSummary {
   green_bonus_amount: number;
   green_bonus_status: 'none' | 'pending_verification' | 'verified' | 'rejected';
   wallet_amount_used: number;
+  scheduled_delivery_at_utc?: string | null;
+  is_editable_now?: boolean;
+  store_pickup_reward_pct?: number;
   item_count: number;
   created_at_utc: string;
   updated_at_utc: string;

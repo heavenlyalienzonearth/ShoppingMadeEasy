@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from sqlalchemy import select
@@ -40,7 +40,17 @@ def _generate_order_reference() -> str:
     return f"ORD-{stamp}-{suffix}"
 
 
-def _to_order_response(order: Order) -> OrderResponse:
+def _is_order_editable_now(order: Order, cutoff_hours: int = 3) -> bool:
+    if order.Status not in EDITABLE_STATUSES:
+        return False
+    if order.FulfillmentType == "delivery" and order.ScheduledDeliveryAtUtc is not None:
+        cutoff_time = _as_utc(order.ScheduledDeliveryAtUtc) - timedelta(hours=cutoff_hours)
+        if _utcnow() >= cutoff_time:
+            return False
+    return True
+
+
+def _to_order_response(order: Order, cutoff_hours: int = 3) -> OrderResponse:
     items = [
         OrderItemResponse(
             order_item_id=item.OrderItemId,
@@ -74,6 +84,9 @@ def _to_order_response(order: Order) -> OrderResponse:
         green_bonus_amount=order.GreenBonusAmount,
         green_bonus_status=order.GreenBonusStatus,
         wallet_amount_used=order.WalletAmountUsed,
+        scheduled_delivery_at_utc=_as_utc(order.ScheduledDeliveryAtUtc) if order.ScheduledDeliveryAtUtc else None,
+        is_editable_now=_is_order_editable_now(order, cutoff_hours),
+        store_pickup_reward_pct=order.store.PickupRewardPct if order.store else Decimal("1.00"),
         item_count=sum(i.quantity for i in items),
         created_at_utc=_as_utc(order.CreatedAtUtc),
         updated_at_utc=_as_utc(order.UpdatedAtUtc),
@@ -81,7 +94,7 @@ def _to_order_response(order: Order) -> OrderResponse:
     )
 
 
-def _to_order_summary(order: Order) -> OrderSummaryResponse:
+def _to_order_summary(order: Order, cutoff_hours: int = 3) -> OrderSummaryResponse:
     return OrderSummaryResponse(
         order_id=order.OrderId,
         order_reference=order.OrderReference,
@@ -96,6 +109,9 @@ def _to_order_summary(order: Order) -> OrderSummaryResponse:
         green_bonus_amount=order.GreenBonusAmount,
         green_bonus_status=order.GreenBonusStatus,
         wallet_amount_used=order.WalletAmountUsed,
+        scheduled_delivery_at_utc=_as_utc(order.ScheduledDeliveryAtUtc) if order.ScheduledDeliveryAtUtc else None,
+        is_editable_now=_is_order_editable_now(order, cutoff_hours),
+        store_pickup_reward_pct=order.store.PickupRewardPct if order.store else Decimal("1.00"),
         item_count=sum(i.Quantity for i in order.items),
         created_at_utc=_as_utc(order.CreatedAtUtc),
         updated_at_utc=_as_utc(order.UpdatedAtUtc),
@@ -221,6 +237,15 @@ def create_order(
         fulfillment_type = payload.fulfillment_type
         travel_mode = payload.travel_mode if fulfillment_type == "pickup" else "standard"
 
+        scheduled_delivery = None
+        if fulfillment_type == "delivery" and payload.scheduled_delivery_at_utc is not None:
+            scheduled_delivery = _as_utc(payload.scheduled_delivery_at_utc)
+            if scheduled_delivery < _utcnow() - timedelta(minutes=5):
+                raise AppError(
+                    "Scheduled delivery date and time cannot be in the past.",
+                    code="INVALID_DELIVERY_TIME",
+                )
+
         pickup_pct = Decimal("0.00")
         pickup_reward = Decimal("0.00")
         green_pct = Decimal("0.00")
@@ -255,6 +280,7 @@ def create_order(
             GreenBonusAmount=green_bonus,
             GreenBonusStatus=green_status,
             WalletAmountUsed=wallet_used,
+            ScheduledDeliveryAtUtc=scheduled_delivery,
             items=items,
         )
         db.add(order)
@@ -301,6 +327,16 @@ def update_order(
             f"Orders with status '{order.Status}' cannot be edited.",
             code="ORDER_NOT_EDITABLE",
         )
+
+    if order.FulfillmentType == "delivery" and order.ScheduledDeliveryAtUtc is not None:
+        cutoff_time = _as_utc(order.ScheduledDeliveryAtUtc) - timedelta(
+            hours=settings.ORDER_EDIT_CUTOFF_HOURS
+        )
+        if _utcnow() >= cutoff_time:
+            raise AppError(
+                f"Orders cannot be modified within {settings.ORDER_EDIT_CUTOFF_HOURS} hours of scheduled delivery.",
+                code="ORDER_EDIT_CUTOFF_PASSED",
+            )
 
     target_store_id = payload.store_id if payload.store_id is not None else order.StoreId
     store = db.scalar(select(Store).where(Store.StoreId == target_store_id, Store.IsActive == True))  # noqa: E712

@@ -238,6 +238,22 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                   />
                   <span>Standard Delivery</span>
                 </label>
+                @if (fulfillmentType() === 'delivery') {
+                  <div class="delivery-schedule">
+                    <label for="delivery-dt">Preferred Delivery Date &amp; Time</label>
+                    <input
+                      id="delivery-dt"
+                      type="datetime-local"
+                      class="form-control"
+                      [min]="minDeliveryLocal()"
+                      [ngModel]="scheduledDeliveryLocal()"
+                      (ngModelChange)="scheduledDeliveryLocal.set($event)"
+                    />
+                    <small class="muted-inline">
+                      You can modify your cart anytime up to {{ config.config()?.order_edit_cutoff_hours ?? 3 }} hours before scheduled delivery.
+                    </small>
+                  </div>
+                }
                 <label class="radio-option">
                   <input
                     type="radio"
@@ -459,6 +475,15 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
     .muted-inline { color: var(--text-muted); }
     .wallet-use { margin-top: 0.25rem; padding-top: 0.45rem; border-top: 1px dashed var(--border); }
     .discount-row { color: var(--primary); font-weight: 600; }
+    .delivery-schedule {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      padding: 0.55rem 0.75rem;
+      background: var(--surface-alt);
+      border-radius: var(--radius-sm);
+    }
+    .delivery-schedule label { font-size: 0.8rem; font-weight: 600; }
 
     @media (max-width: 980px) {
       .workspace-grid { grid-template-columns: 1fr; }
@@ -488,6 +513,8 @@ export class NewOrderComponent implements OnInit {
   readonly fulfillmentType = signal<'delivery' | 'pickup'>('delivery');
   readonly walkOrCycle = signal(false);
   readonly useWallet = signal(false);
+  readonly scheduledDeliveryLocal = signal(this.defaultDeliveryLocal());
+  readonly minDeliveryLocal = signal(this.toLocalInputValue(new Date()));
 
   readonly activeCurrency = computed(() => this.config.config()?.order_currency ?? 'INR');
   readonly taxRate = computed(() => this.config.config()?.order_tax_rate ?? 0.05);
@@ -574,6 +601,11 @@ export class NewOrderComponent implements OnInit {
     const store = this.cart.selectedStore();
     if (!store || this.cart.items().length === 0) return;
 
+    const scheduledUtc =
+      this.fulfillmentType() === 'delivery' && this.scheduledDeliveryLocal()
+        ? new Date(this.scheduledDeliveryLocal()).toISOString()
+        : null;
+
     this.placingOrder.set(true);
     this.errorMsg.set(null);
     this.api
@@ -583,6 +615,7 @@ export class NewOrderComponent implements OnInit {
         fulfillment_type: this.fulfillmentType(),
         travel_mode: this.fulfillmentType() === 'pickup' && this.walkOrCycle() ? 'walk_or_cycle' : 'standard',
         use_wallet: this.useWallet(),
+        scheduled_delivery_at_utc: scheduledUtc,
       })
       .subscribe({
         next: (order) => {
@@ -597,5 +630,17 @@ export class NewOrderComponent implements OnInit {
           this.errorMsg.set(err?.error?.error?.message || 'Unable to place order.');
         },
       });
+  }
+
+  private defaultDeliveryLocal(): string {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    d.setHours(10, 0, 0, 0);
+    return this.toLocalInputValue(d);
+  }
+
+  private toLocalInputValue(d: Date): string {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 }

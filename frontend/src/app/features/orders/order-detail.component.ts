@@ -5,11 +5,12 @@ import { Order, OrderItemInput } from '../../core/models/api.models';
 import { ConfigService } from '../../core/services/config.service';
 import { GroceryApiService } from '../../core/services/grocery-api.service';
 import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.component';
+import { PickupReminderModalComponent } from '../../shared/components/pickup-reminder-modal.component';
 
 @Component({
   selector: 'app-order-detail',
   standalone: true,
-  imports: [CommonModule, RouterLink, ConfirmDialogComponent],
+  imports: [CommonModule, RouterLink, ConfirmDialogComponent, PickupReminderModalComponent],
   template: `
     <div class="page">
       <div class="head">
@@ -35,7 +36,12 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
           <div class="order-header">
             <div>
               <h1>{{ o.order_reference }}</h1>
-              <p class="meta">Store: <strong>{{ o.store_name }}</strong> · Placed: {{ o.created_at_utc | date:'medium' }}</p>
+              <p class="meta">
+                Store: <strong>{{ o.store_name }}</strong> · Placed: {{ o.created_at_utc | date:'medium' }}
+                @if (o.scheduled_delivery_at_utc) {
+                  · Scheduled Delivery: <strong>{{ o.scheduled_delivery_at_utc | date:'medium' }}</strong>
+                }
+              </p>
             </div>
             <span class="badge" [class]="'badge-' + o.status">{{ o.status }}</span>
           </div>
@@ -92,6 +98,10 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
                     Submit Draft Order
                   </button>
                 }
+              } @else if (o.fulfillment_type === 'delivery' && o.scheduled_delivery_at_utc && (o.status === 'placed' || o.status === 'draft')) {
+                <button type="button" class="btn btn-secondary" (click)="showLockedModal.set(true)">
+                  Modify Order
+                </button>
               }
               <button type="button" class="btn btn-secondary" (click)="duplicate()">Duplicate Order</button>
               @if (config.config()?.order_allow_delete ?? true) {
@@ -110,6 +120,15 @@ import { ConfirmDialogComponent } from '../../shared/components/confirm-dialog.c
         confirmLabel="Yes, Remove Order"
         (confirmed)="deleteOrder()"
         (cancelled)="showDeleteConfirm.set(false)"
+      />
+
+      <app-pickup-reminder-modal
+        [open]="showLockedModal()"
+        [orderRef]="order()?.order_reference ?? ''"
+        [cutoffHours]="config.config()?.order_edit_cutoff_hours ?? 3"
+        [pickupRewardPct]="order()?.store_pickup_reward_pct ?? 1"
+        [greenBonusPct]="config.config()?.wallet_green_travel_bonus_pct ?? 0.3"
+        (closed)="showLockedModal.set(false)"
       />
     </div>
   `,
@@ -146,12 +165,13 @@ export class OrderDetailComponent implements OnInit {
   readonly errorMsg = signal<string | null>(null);
   readonly successMsg = signal<string | null>(null);
   readonly showDeleteConfirm = signal(false);
+  readonly showLockedModal = signal(false);
   readonly editableItems = signal<{ product_id: number; product_name: string; unit: string; unit_price: number; quantity: number }[]>([]);
 
   readonly canEdit = computed(() => {
     const o = this.order();
     const allow = this.config.config()?.order_allow_edit ?? true;
-    return allow && !!o && (o.status === 'draft' || o.status === 'placed');
+    return allow && !!o && (o.is_editable_now ?? true) && (o.status === 'draft' || o.status === 'placed');
   });
 
   ngOnInit(): void {
@@ -215,6 +235,10 @@ export class OrderDetailComponent implements OnInit {
       },
       error: (err) => {
         this.saving.set(false);
+        if (err?.error?.error?.code === 'ORDER_EDIT_CUTOFF_PASSED') {
+          this.showLockedModal.set(true);
+          return;
+        }
         this.errorMsg.set(err?.error?.error?.message || 'Failed to update order.');
       },
     });

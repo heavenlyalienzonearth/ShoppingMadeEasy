@@ -3,8 +3,8 @@ from __future__ import annotations
 from decimal import Decimal, ROUND_HALF_UP
 
 import jwt
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, WebSocket, WebSocketDisconnect, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
@@ -16,6 +16,7 @@ from app.db.session import get_db
 from app.models import Order, Store, User, WalletTransaction
 from app.schemas.order import OrderResponse
 from app.schemas.store import StoreResponse
+from app.services import inventory_admin_service
 from app.services.notification_manager import notification_manager
 from app.services.order_service import _to_order_response
 
@@ -34,6 +35,16 @@ class StoreSettingsUpdateRequest(BaseModel):
 
 class GreenTravelVerificationRequest(BaseModel):
     approved: bool
+
+
+class SupplierInvoiceItemInput(BaseModel):
+    product_id: int = Field(..., ge=1)
+    order_quantity: int = Field(..., ge=1, le=10000)
+
+
+class SupplierInvoiceRequest(BaseModel):
+    supplier_name: str = Field(default="GreenBasket Wholesale Supplier", min_length=2, max_length=150)
+    items: list[SupplierInvoiceItemInput] = Field(..., min_length=1)
 
 
 def _require_store_owner(user: User) -> int:
@@ -88,6 +99,82 @@ async def update_store_order_status(
         store_id, "order_updated", res.model_dump(mode="json")
     )
     return res
+
+
+@router.get("/store-owner/inventory")
+def get_store_owner_inventory(
+    threshold: int | None = Query(default=None, ge=1, le=1000),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return inventory_admin_service.get_store_inventory_summary(
+        db, store_id=store_id, settings=settings, threshold=threshold
+    )
+
+
+@router.post("/store-owner/supplier-invoice")
+def download_supplier_invoice_pdf(
+    payload: SupplierInvoiceRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    store_id = _require_store_owner(current_user)
+    pdf_bytes, filename = inventory_admin_service.generate_supplier_invoice_pdf(
+        db,
+        store_id=store_id,
+        items=[i.model_dump() for i in payload.items],
+        supplier_name=payload.supplier_name,
+        settings=settings,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/store-owner/inventory/excel-template")
+def download_excel_template(
+    current_user: User = Depends(get_current_user),
+) -> Response:
+    _require_store_owner(current_user)
+    xlsx_bytes = inventory_admin_service.generate_excel_template()
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="greenbasket_inventory_template.xlsx"'},
+    )
+
+
+@router.post("/store-owner/inventory/upload-excel")
+async def upload_inventory_excel(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
+        raise AppError("Please upload a valid .xlsx Excel file.", code="INVALID_FILE_TYPE")
+    data = await file.read()
+    return inventory_admin_service.process_excel_upload(db, store_id, data, settings)
+
+
+@router.post("/store-owner/inventory/upload-pdf")
+async def upload_inventory_pdf(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise AppError("Please upload a valid .pdf invoice file.", code="INVALID_FILE_TYPE")
+    data = await file.read()
+    return inventory_admin_service.process_pdf_invoice_upload(db, store_id, data, settings)
 
 
 @router.put("/store-owner/settings", response_model=StoreResponse)

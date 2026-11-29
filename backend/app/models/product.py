@@ -35,6 +35,7 @@ class Product(Base):
     )
     UnitOfMeasure: Mapped[str] = mapped_column(String(40), nullable=False)
     ImageReference: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    IsSeasonal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     IsActive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     category: Mapped["ProductCategory"] = relationship(back_populates="products")

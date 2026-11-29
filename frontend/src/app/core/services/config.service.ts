@@ -25,6 +25,7 @@ export class ConfigService {
         order_allow_delete: true,
         order_delete_mode: 'soft',
         order_tax_rate: 0.05,
+        order_edit_cutoff_hours: 3,
         nearby_store_search_enabled: true,
         nearby_store_search_radius_km: 2,
         store_distance_unit: 'km',

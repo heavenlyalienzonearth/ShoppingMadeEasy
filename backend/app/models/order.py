@@ -38,6 +38,7 @@ class Order(Base):
     GreenBonusAmount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     GreenBonusStatus: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
     WalletAmountUsed: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
+    ScheduledDeliveryAtUtc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     CreatedAtUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     UpdatedAtUtc: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow

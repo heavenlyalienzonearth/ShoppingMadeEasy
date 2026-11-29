@@ -18,12 +18,14 @@ class OrderCreateRequest(BaseModel):
     fulfillment_type: Literal["delivery", "pickup"] = "delivery"
     travel_mode: Literal["standard", "walk_or_cycle"] = "standard"
     use_wallet: bool = False
+    scheduled_delivery_at_utc: datetime | None = None
 
 
 class OrderUpdateRequest(BaseModel):
     store_id: int | None = Field(default=None, ge=1)
     items: list[OrderItemInput] = Field(..., min_length=1)
     status: str | None = Field(default=None, max_length=32)
+    scheduled_delivery_at_utc: datetime | None = None
 
 
 class OrderItemResponse(BaseModel):
@@ -57,6 +59,9 @@ class OrderResponse(BaseModel):
     green_bonus_amount: Decimal = Decimal("0.00")
     green_bonus_status: str = "none"
     wallet_amount_used: Decimal = Decimal("0.00")
+    scheduled_delivery_at_utc: datetime | None = None
+    is_editable_now: bool = True
+    store_pickup_reward_pct: Decimal = Decimal("1.00")
     item_count: int
     created_at_utc: datetime
     updated_at_utc: datetime
@@ -77,6 +82,9 @@ class OrderSummaryResponse(BaseModel):
     green_bonus_amount: Decimal = Decimal("0.00")
     green_bonus_status: str = "none"
     wallet_amount_used: Decimal = Decimal("0.00")
+    scheduled_delivery_at_utc: datetime | None = None
+    is_editable_now: bool = True
+    store_pickup_reward_pct: Decimal = Decimal("1.00")
     item_count: int
     created_at_utc: datetime
     updated_at_utc: datetime
