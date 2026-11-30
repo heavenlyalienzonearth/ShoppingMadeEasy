@@ -144,7 +144,7 @@ def test_daily_item_auto_reorder_email_and_po_lifecycle(client: TestClient) -> N
         client.patch(
             f"/api/v1/store-owner/inventory/{milk['product_id']}/daily-item",
             headers=owner_headers,
-            json={"is_daily_item": True, "min_stock_threshold": 10},
+            json={"is_daily_item": True, "min_stock_threshold": 10, "auto_reorder_quantity": 40},
         ).status_code
         == 200
     )
@@ -152,7 +152,7 @@ def test_daily_item_auto_reorder_email_and_po_lifecycle(client: TestClient) -> N
         client.patch(
             f"/api/v1/store-owner/inventory/{paneer['product_id']}/daily-item",
             headers=owner_headers,
-            json={"is_daily_item": True, "min_stock_threshold": 5},
+            json={"is_daily_item": True, "min_stock_threshold": 5, "auto_reorder_quantity": 15},
         ).status_code
         == 200
     )
@@ -175,8 +175,13 @@ def test_daily_item_auto_reorder_email_and_po_lifecycle(client: TestClient) -> N
     )
     assert order_res.status_code == 201, order_res.text
 
-    # No immediate email sent; both appear in 5 PM sending queue
+    # No immediate email sent; both appear in 5 PM sending queue, and NOT in manual low_stock_products
     assert len(EmailService.test_outbox) == 0
+    inv_manual = client.get("/api/v1/store-owner/inventory", headers=owner_headers).json()
+    manual_pids = {p["product_id"] for p in inv_manual["low_stock_products"]}
+    assert milk["product_id"] not in manual_pids
+    assert paneer["product_id"] not in manual_pids
+
     queue = client.get("/api/v1/store-owner/daily-reorder-queue", headers=owner_headers).json()
     assert queue["schedule_time"] == "17:00"
     assert queue["queued_count"] == 2
@@ -217,10 +222,10 @@ def test_daily_item_auto_reorder_email_and_po_lifecycle(client: TestClient) -> N
     assert r_res.json()["status"] == "received"
     assert r_res.json()["received_at_utc"] is not None
 
-    # Stock was automatically refilled by default_restock_quantity (25)
+    # Stock was automatically refilled by Milk's custom auto_reorder_quantity (40)
     inv_after = client.get("/api/v1/store-owner/inventory", headers=owner_headers).json()
     milk_after = next(i for i in inv_after["available_products"] if i["product_name"] == "A2 Farm Fresh Milk")
-    assert milk_after["available_quantity"] == (milk["available_quantity"] - qty_milk) + 25
+    assert milk_after["available_quantity"] == (milk["available_quantity"] - qty_milk) + 40
 
     p_res = client.post(
         f"/api/v1/store-owner/purchase-orders/{po['purchase_order_id']}/stage",

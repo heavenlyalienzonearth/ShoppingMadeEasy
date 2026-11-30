@@ -38,7 +38,8 @@ class StoreSettingsUpdateRequest(BaseModel):
 
 class DailyItemToggleRequest(BaseModel):
     is_daily_item: bool
-    min_stock_threshold: int | None = Field(default=None, ge=1, le=10000)
+    min_stock_threshold: int | None = Field(default=None, ge=0, le=10000)
+    auto_reorder_quantity: int | None = Field(default=None, ge=0, le=10000)
 
 
 class PurchaseOrderStageRequest(BaseModel):
@@ -261,6 +262,7 @@ def toggle_daily_item(
         product_id=product_id,
         is_daily_item=payload.is_daily_item,
         min_stock_threshold=payload.min_stock_threshold,
+        auto_reorder_quantity=payload.auto_reorder_quantity,
         settings=settings,
     )
 

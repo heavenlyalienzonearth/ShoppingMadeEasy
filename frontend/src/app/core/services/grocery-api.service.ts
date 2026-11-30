@@ -136,11 +136,26 @@ export class GroceryApiService {
   toggleDailyItem(
     productId: number,
     isDailyItem: boolean,
-    minStockThreshold?: number
-  ): Observable<{ is_daily_item: boolean; min_stock_threshold: number; queued_for_5pm: boolean }> {
-    return this.http.patch<{ is_daily_item: boolean; min_stock_threshold: number; queued_for_5pm: boolean }>(
+    minStockThreshold?: number,
+    autoReorderQuantity?: number
+  ): Observable<{
+    is_daily_item: boolean;
+    min_stock_threshold: number;
+    auto_reorder_quantity: number;
+    queued_for_5pm: boolean;
+  }> {
+    return this.http.patch<{
+      is_daily_item: boolean;
+      min_stock_threshold: number;
+      auto_reorder_quantity: number;
+      queued_for_5pm: boolean;
+    }>(
       `${this.base}/store-owner/inventory/${productId}/daily-item`,
-      { is_daily_item: isDailyItem, min_stock_threshold: minStockThreshold ?? null }
+      {
+        is_daily_item: isDailyItem,
+        min_stock_threshold: minStockThreshold ?? null,
+        auto_reorder_quantity: autoReorderQuantity ?? null,
+      }
     );
   }
 

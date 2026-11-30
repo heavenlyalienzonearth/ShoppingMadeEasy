@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
   DailyReorderQueueResponse,
@@ -128,21 +128,9 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
             <div>
               <h2>Low-Stock Alert &amp; Supplier Restock Invoice</h2>
               <p class="sub">
-                Products with fewer than <strong>{{ lowStockThreshold() }}</strong> items in stock.
+                Non-daily products below their per-product minimum stock limit.
                 Adjust reorder quantities and generate a PDF invoice to send to your supplier.
               </p>
-            </div>
-            <div class="threshold-box">
-              <label for="low-limit">Low-stock limit</label>
-              <input
-                id="low-limit"
-                type="number"
-                min="1"
-                max="1000"
-                class="form-control limit-input"
-                [ngModel]="lowStockThreshold()"
-                (ngModelChange)="lowStockThreshold.set(+$event || 10); loadInventory()"
-              />
             </div>
           </div>
 
@@ -286,63 +274,111 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
         }
 
         @if (inventorySummary(); as inv) {
-          <section class="card">
-            <h2>All Available Products in Store ({{ inv.total_products_count }})</h2>
-            <p class="sub">
-              Mark fast-moving items as <strong>Daily Item</strong> to automatically generate and email a PDF
-              invoice to your supplier the moment stock drops below {{ inv.low_stock_threshold }}.
-            </p>
+          <section class="card inventory-grid-card">
+            <div class="grid-toolbar">
+              <div>
+                <h2>All Available Products in Store ({{ inv.total_products_count }})</h2>
+                <p class="sub grid-sub">
+                  Configure per-product minimum limits and mark fast-moving items as <strong>Daily</strong>
+                  for automated 5:00 PM supplier reordering.
+                </p>
+              </div>
+              <div class="grid-controls">
+                <input
+                  type="search"
+                  class="form-control grid-search"
+                  placeholder="Filter products or category..."
+                  [ngModel]="inventorySearch()"
+                  (ngModelChange)="inventorySearch.set($event)"
+                  aria-label="Filter store products"
+                />
+                <div class="filter-pills" role="group" aria-label="Inventory quick filters">
+                  <button type="button" class="fpill" [class.active]="inventoryFilter() === 'all'" (click)="inventoryFilter.set('all')">All</button>
+                  <button type="button" class="fpill" [class.active]="inventoryFilter() === 'daily'" (click)="inventoryFilter.set('daily')">Daily</button>
+                  <button type="button" class="fpill" [class.active]="inventoryFilter() === 'low'" (click)="inventoryFilter.set('low')">Low Stock</button>
+                </div>
+              </div>
+            </div>
             @if (dailyToast()) {
               <div class="alert alert-success">{{ dailyToast() }}</div>
             }
-            <div class="table-wrap">
-              <table>
+            <div class="table-wrap pro-table-wrap">
+              <table class="pro-table">
                 <thead>
                   <tr>
                     <th>Product</th>
                     <th>Category</th>
                     <th>Unit</th>
-                    <th>Price</th>
-                    <th>Available Qty</th>
-                    <th>Daily Item</th>
-                    <th>Min Limit</th>
-                    <th>Tags</th>
+                    <th class="num-col">Price</th>
+                    <th class="num-col">In Stock</th>
+                    <th>Reorder Mode</th>
+                    <th class="num-col">Min Limit</th>
+                    <th class="num-col">Auto-Order Qty</th>
+                    <th>Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  @for (p of inv.available_products; track p.product_id) {
-                    <tr>
-                      <td><strong>{{ p.product_name }}</strong></td>
-                      <td>{{ p.category_name }}</td>
-                      <td>{{ p.unit_of_measure }}</td>
-                      <td>{{ p.currency_code }} {{ p.unit_price | number:'1.2-2' }}</td>
-                      <td>{{ p.available_quantity }}</td>
+                  @for (p of filteredProducts(); track p.product_id) {
+                    <tr class="pro-row" [class.daily-row]="p.is_daily_item">
                       <td>
-                        <label class="daily-toggle">
+                        <div class="prod-name-cell">
+                          <strong>{{ p.product_name }}</strong>
+                          @if (p.is_seasonal) {
+                            <span class="tag-seasonal">Seasonal</span>
+                          }
+                        </div>
+                      </td>
+                      <td><span class="cat-chip">{{ p.category_name }}</span></td>
+                      <td class="unit-cell">{{ p.unit_of_measure }}</td>
+                      <td class="num-col price-cell">{{ p.currency_code }} {{ p.unit_price | number:'1.2-2' }}</td>
+                      <td class="num-col">
+                        <span class="stock-num" [class.stock-low-num]="p.available_quantity < (p.min_stock_threshold ?? 10)">
+                          {{ p.available_quantity }}
+                        </span>
+                      </td>
+                      <td>
+                        <label class="switch-toggle">
                           <input
                             type="checkbox"
                             [checked]="!!p.is_daily_item"
                             (change)="onToggleDailyItem(p, $event)"
                           />
-                          <span>{{ p.is_daily_item ? 'Daily' : 'Standard' }}</span>
+                          <span class="switch-track" aria-hidden="true"></span>
+                          @if (p.is_daily_item) {
+                            <span class="flashy-daily">Daily</span>
+                          } @else {
+                            <span class="std-label">Standard</span>
+                          }
                         </label>
                       </td>
-                      <td>
+                      <td class="num-col">
                         <input
                           type="number"
                           min="1"
                           max="10000"
-                          class="form-control qty-input"
-                          [ngModel]="p.min_stock_threshold ?? 10"
+                          class="form-control pro-qty-input"
+                          [ngModel]="p.min_stock_threshold || 1"
                           (change)="onMinThresholdChange(p, $event)"
                           [attr.aria-label]="'Minimum stock limit for ' + p.product_name"
                         />
                       </td>
-                      <td>
-                        @if (p.is_seasonal) {
-                          <span class="tag-seasonal">Seasonal</span>
+                      <td class="num-col">
+                        @if (p.is_daily_item) {
+                          <input
+                            type="number"
+                            min="1"
+                            max="10000"
+                            class="form-control pro-qty-input"
+                            [ngModel]="p.auto_reorder_quantity || 1"
+                            (change)="onAutoReorderQtyChange(p, $event)"
+                            [attr.aria-label]="'Auto-order quantity for ' + p.product_name"
+                          />
+                        } @else {
+                          <span class="muted">—</span>
                         }
-                        @if (p.available_quantity < (p.is_daily_item ? (p.min_stock_threshold ?? 10) : inv.low_stock_threshold)) {
+                      </td>
+                      <td>
+                        @if (p.available_quantity < (p.min_stock_threshold ?? 10)) {
                           <span class="low-pill">Low Stock</span>
                         } @else {
                           <span class="ok-pill">In Stock</span>
@@ -360,7 +396,9 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
           <section class="card queue-card">
             <div class="section-head">
               <div>
-                <h2>⏰ 5:00 PM Daily Reorder Sending Queue ({{ dq.queued_count }})</h2>
+                <h2>
+                  ⏰ Automatic Order-Triggering of "<span class="flashy-daily">Daily</span>" Consumed Items -at 5:00 PM EveryDay. ({{ dq.queued_count }})
+                </h2>
                 <p class="sub">
                   Daily Items below their per-product minimum limit wait here and are automatically batched,
                   converted to a PDF invoice, and emailed to your supplier at
@@ -605,9 +643,6 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
     .profile-card { max-width: 100%; }
     .range-labels { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--text-muted); }
     .section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
-    .threshold-box { display: flex; flex-direction: column; gap: 0.3rem; }
-    .threshold-box label { font-size: 0.82rem; font-weight: 600; }
-    .limit-input { width: 110px; }
     .supplier-bar { display: flex; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
     .supplier-input { min-width: 260px; margin-bottom: 0; }
     .qty-input { width: 95px; padding: 0.35rem 0.5rem; }
@@ -647,6 +682,103 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
     .badge-received { background: var(--accent-soft); color: #9a4d09; }
     .badge-paid { background: var(--primary-soft); color: var(--primary); }
     .queue-card { border-left: 5px solid var(--accent); }
+    .muted { color: var(--text-muted); }
+    .daily-row {
+      background: linear-gradient(90deg, #fff6ed 0%, #ecf9f1 100%);
+      box-shadow: inset 4px 0 0 #ff5722;
+    }
+    .grid-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-bottom: 1rem;
+    }
+    .grid-sub { margin-bottom: 0; }
+    .grid-controls { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+    .grid-search { width: 230px; padding: 0.45rem 0.75rem; font-size: 0.86rem; }
+    .filter-pills { display: inline-flex; background: var(--surface-alt); padding: 0.2rem; border-radius: var(--radius-sm); gap: 0.2rem; }
+    .fpill {
+      border: none;
+      background: transparent;
+      padding: 0.35rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .fpill.active { background: var(--surface); color: var(--primary); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .pro-table-wrap { border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 540px; overflow: auto; }
+    .pro-table th { position: sticky; top: 0; z-index: 2; background: #f3f6f4; font-size: 0.74rem; letter-spacing: 0.05em; }
+    .pro-row { transition: background 0.12s ease; }
+    .pro-row:hover { background: #f8fbf9; }
+    .pro-row.daily-row:hover { background: linear-gradient(90deg, #ffefe0 0%, #e1f5e9 100%); }
+    .num-col { text-align: right; font-variant-numeric: tabular-nums; }
+    .prod-name-cell { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+    .cat-chip {
+      display: inline-block;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      padding: 0.16rem 0.55rem;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .unit-cell { color: var(--text-muted); font-size: 0.84rem; }
+    .price-cell { font-weight: 700; color: var(--text); }
+    .stock-num { font-weight: 700; }
+    .stock-low-num { color: var(--danger); }
+    .pro-qty-input {
+      width: 78px;
+      margin-left: auto;
+      text-align: center;
+      padding: 0.3rem 0.4rem;
+      font-weight: 600;
+      font-size: 0.86rem;
+    }
+    .switch-toggle { display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer; position: relative; }
+    .switch-toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
+    .switch-track {
+      width: 34px;
+      height: 18px;
+      border-radius: 999px;
+      background: #cbd5cf;
+      position: relative;
+      transition: background 0.18s ease;
+    }
+    .switch-track::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.18s ease;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+    }
+    .switch-toggle input:checked + .switch-track { background: var(--primary); }
+    .switch-toggle input:checked + .switch-track::after { transform: translateX(16px); }
+    .std-label { font-size: 0.82rem; color: var(--text-muted); font-weight: 500; }
+    .flashy-daily {
+      display: inline-block;
+      padding: 0.05rem 0.5rem;
+      border-radius: 6px;
+      background: linear-gradient(90deg, #ff5722, #e07a22, #147a4b, #ff5722);
+      background-size: 240% 100%;
+      animation: dailyFlash 4s ease infinite;
+      color: #ffffff;
+      font-weight: 800;
+      box-shadow: 0 2px 10px rgba(255, 87, 34, 0.35);
+    }
+    @keyframes dailyFlash {
+      0% { background-position: 0% 50%; }
+      50% { background-position: 100% 50%; }
+      100% { background-position: 0% 50%; }
+    }
     .sup-top-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .add-supplier-row {
       display: grid;
@@ -686,9 +818,27 @@ export class ProfileComponent implements OnInit {
   readonly storeSuccess = signal<string | null>(null);
   readonly storeError = signal<string | null>(null);
 
-  readonly lowStockThreshold = signal(10);
   readonly loadingInv = signal(false);
   readonly inventorySummary = signal<StoreOwnerInventorySummary | null>(null);
+  readonly inventorySearch = signal('');
+  readonly inventoryFilter = signal<'all' | 'daily' | 'low'>('all');
+
+  readonly filteredProducts = computed(() => {
+    const items = this.inventorySummary()?.available_products ?? [];
+    const q = this.inventorySearch().trim().toLowerCase();
+    const filter = this.inventoryFilter();
+    return items.filter((p) => {
+      if (filter === 'daily' && !p.is_daily_item) return false;
+      if (filter === 'low' && p.available_quantity >= (p.min_stock_threshold ?? 10)) return false;
+      if (q) {
+        return (
+          p.product_name.toLowerCase().includes(q) ||
+          p.category_name.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  });
   readonly restockQuantities = signal<Record<number, number | undefined>>({});
   readonly supplierName = signal('GreenBasket Wholesale Supplier');
   readonly supplierEmail = signal('');
@@ -895,29 +1045,49 @@ export class ProfileComponent implements OnInit {
   onToggleDailyItem(item: StoreInventoryItem, event: Event): void {
     const checked = (event.target as HTMLInputElement).checked;
     this.dailyToast.set(null);
-    this.api.toggleDailyItem(item.product_id, checked, item.min_stock_threshold).subscribe({
-      next: (res) => {
-        if (res.queued_for_5pm) {
-          this.dailyToast.set(
-            `${item.product_name} is below its minimum limit (${res.min_stock_threshold}) and added to the 5:00 PM sending queue.`
-          );
-        }
-        this.loadInventory();
-        this.loadDailyQueue();
-      },
-    });
+    const minVal = item.min_stock_threshold && item.min_stock_threshold > 0 ? item.min_stock_threshold : 1;
+    const reorderVal = checked ? (item.auto_reorder_quantity && item.auto_reorder_quantity > 0 ? item.auto_reorder_quantity : 1) : 0;
+    this.api
+      .toggleDailyItem(item.product_id, checked, minVal, reorderVal)
+      .subscribe({
+        next: (res) => {
+          if (res.queued_for_5pm) {
+            this.dailyToast.set(
+              `${item.product_name} is below its minimum limit (${res.min_stock_threshold}) and added to the 5:00 PM sending queue (qty: ${res.auto_reorder_quantity}).`
+            );
+          }
+          this.loadInventory();
+          this.loadDailyQueue();
+        },
+      });
   }
 
   onMinThresholdChange(item: StoreInventoryItem, event: Event): void {
     const val = Math.max(1, Number((event.target as HTMLInputElement).value) || 10);
     this.dailyToast.set(null);
-    this.api.toggleDailyItem(item.product_id, !!item.is_daily_item, val).subscribe({
-      next: (res) => {
-        this.dailyToast.set(`Minimum stock limit for ${item.product_name} updated to ${res.min_stock_threshold}.`);
-        this.loadInventory();
-        this.loadDailyQueue();
-      },
-    });
+    this.api
+      .toggleDailyItem(item.product_id, !!item.is_daily_item, val, item.auto_reorder_quantity)
+      .subscribe({
+        next: (res) => {
+          this.dailyToast.set(`Minimum stock limit for ${item.product_name} updated to ${res.min_stock_threshold}.`);
+          this.loadInventory();
+          this.loadDailyQueue();
+        },
+      });
+  }
+
+  onAutoReorderQtyChange(item: StoreInventoryItem, event: Event): void {
+    const val = Math.max(1, Number((event.target as HTMLInputElement).value) || 25);
+    this.dailyToast.set(null);
+    this.api
+      .toggleDailyItem(item.product_id, !!item.is_daily_item, item.min_stock_threshold, val)
+      .subscribe({
+        next: (res) => {
+          this.dailyToast.set(`Auto-order quantity for ${item.product_name} updated to ${res.auto_reorder_quantity}.`);
+          this.loadInventory();
+          this.loadDailyQueue();
+        },
+      });
   }
 
   advancePo(po: SupplierPurchaseOrder, stage: 'confirmed' | 'received' | 'paid'): void {
@@ -941,7 +1111,7 @@ export class ProfileComponent implements OnInit {
 
   loadInventory(): void {
     this.loadingInv.set(true);
-    this.api.getStoreOwnerInventory(this.lowStockThreshold()).subscribe({
+    this.api.getStoreOwnerInventory().subscribe({
       next: (summary) => {
         this.inventorySummary.set(summary);
         const qtyMap: Record<number, number> = {};

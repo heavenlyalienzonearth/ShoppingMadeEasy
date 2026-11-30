@@ -57,7 +57,8 @@ def get_store_inventory_summary(
             "recommended_order_qty": settings.INVENTORY_DEFAULT_RESTOCK_QTY,
         }
         for item in items
-        if item.available_quantity < effective_threshold
+        if (not item.is_daily_item)
+        and item.available_quantity < (threshold if threshold is not None else item.min_stock_threshold)
     ]
     return {
         "store_id": store_id,
@@ -502,7 +503,7 @@ def get_pending_daily_reorder_queue(
             "unit_of_measure": inv.product.UnitOfMeasure,
             "available_quantity": inv.AvailableQuantity,
             "min_stock_threshold": inv.MinStockThreshold,
-            "reorder_quantity": settings.INVENTORY_DEFAULT_RESTOCK_QTY,
+            "reorder_quantity": inv.AutoReorderQuantity,
             "unit_price": float(inv.UnitPrice),
             "currency_code": settings.ORDER_CURRENCY,
         }
@@ -568,6 +569,7 @@ def check_and_trigger_auto_reorder(
     pdf_req_items: list[dict] = []
 
     for inv in to_order:
+        reorder_qty = inv.AutoReorderQuantity
         unit_price = _quantize(inv.UnitPrice)
         line_total = _quantize(unit_price * reorder_qty)
         total_amount += line_total
@@ -625,6 +627,7 @@ def toggle_daily_item(
     product_id: int,
     is_daily_item: bool,
     min_stock_threshold: int | None,
+    auto_reorder_quantity: int | None,
     settings: Settings,
 ) -> dict:
     inv = db.scalar(
@@ -637,8 +640,19 @@ def toggle_daily_item(
         raise NotFoundError("Product not found in store inventory.", code="PRODUCT_NOT_FOUND")
 
     inv.IsDailyItem = is_daily_item
-    if min_stock_threshold is not None:
+    if min_stock_threshold is not None and min_stock_threshold > 0:
         inv.MinStockThreshold = min_stock_threshold
+    elif inv.MinStockThreshold <= 0:
+        inv.MinStockThreshold = 1
+
+    if not is_daily_item:
+        inv.AutoReorderQuantity = 0
+    else:
+        inv.AutoReorderQuantity = (
+            auto_reorder_quantity
+            if auto_reorder_quantity is not None and auto_reorder_quantity > 0
+            else (inv.AutoReorderQuantity if inv.AutoReorderQuantity > 0 else 1)
+        )
     db.commit()
 
     is_queued = (
@@ -649,6 +663,7 @@ def toggle_daily_item(
         "product_id": product_id,
         "is_daily_item": inv.IsDailyItem,
         "min_stock_threshold": inv.MinStockThreshold,
+        "auto_reorder_quantity": inv.AutoReorderQuantity,
         "queued_for_5pm": is_queued,
     }
 

@@ -79,6 +79,7 @@ export interface StoreInventoryItem {
   is_seasonal?: boolean;
   is_daily_item?: boolean;
   min_stock_threshold?: number;
+  auto_reorder_quantity?: number;
   currency_code: string;
 }
 

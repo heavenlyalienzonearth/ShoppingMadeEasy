@@ -54,6 +54,7 @@ class StoreInventoryItemResponse(BaseModel):
     is_seasonal: bool = False
     is_daily_item: bool = False
     min_stock_threshold: int = 10
+    auto_reorder_quantity: int = 25
     currency_code: str
 
 
