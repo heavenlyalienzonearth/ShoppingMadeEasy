@@ -284,6 +284,9 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                 </p>
               </div>
               <div class="grid-controls">
+                @if (dailyToast()) {
+                  <span class="inline-saved" role="status">✓ {{ dailyToast() }}</span>
+                }
                 <input
                   type="search"
                   class="form-control grid-search"
@@ -299,9 +302,6 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                 </div>
               </div>
             </div>
-            @if (dailyToast()) {
-              <div class="alert alert-success">{{ dailyToast() }}</div>
-            }
             <div class="table-wrap pro-table-wrap">
               <table class="pro-table">
                 <thead>
@@ -697,6 +697,14 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
     }
     .grid-sub { margin-bottom: 0; }
     .grid-controls { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+    .inline-saved {
+      background: var(--primary-soft);
+      color: var(--primary);
+      padding: 0.3rem 0.7rem;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
     .grid-search { width: 230px; padding: 0.45rem 0.75rem; font-size: 0.86rem; }
     .filter-pills { display: inline-flex; background: var(--surface-alt); padding: 0.2rem; border-radius: var(--radius-sm); gap: 0.2rem; }
     .fpill {
@@ -1046,15 +1054,12 @@ export class ProfileComponent implements OnInit {
     productId: number,
     patch: Partial<StoreInventoryItem>
   ): void {
-    this.inventorySummary.update((cur) => {
-      if (!cur) return cur;
-      return {
-        ...cur,
-        available_products: cur.available_products.map((p) =>
-          p.product_id === productId ? { ...p, ...patch } : p
-        ),
-      };
-    });
+    const cur = this.inventorySummary();
+    if (!cur) return;
+    const target = cur.available_products.find((p) => p.product_id === productId);
+    if (target) {
+      Object.assign(target, patch);
+    }
   }
 
   onToggleDailyItem(item: StoreInventoryItem, event: Event): void {
@@ -1143,15 +1148,13 @@ export class ProfileComponent implements OnInit {
     this.api.getStoreOwnerInventory().subscribe({
       next: (summary) => {
         if (silent) {
-          this.inventorySummary.update((cur) =>
-            cur
-              ? {
-                  ...cur,
-                  low_stock_count: summary.low_stock_count,
-                  low_stock_products: summary.low_stock_products,
-                }
-              : summary
-          );
+          const cur = this.inventorySummary();
+          if (cur) {
+            cur.low_stock_count = summary.low_stock_count;
+            cur.low_stock_products = summary.low_stock_products;
+          } else {
+            this.inventorySummary.set(summary);
+          }
         } else {
           this.inventorySummary.set(summary);
         }
