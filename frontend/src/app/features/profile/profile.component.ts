@@ -1042,11 +1042,34 @@ export class ProfileComponent implements OnInit {
     });
   }
 
+  private patchLocalProduct(
+    productId: number,
+    patch: Partial<StoreInventoryItem>
+  ): void {
+    this.inventorySummary.update((cur) => {
+      if (!cur) return cur;
+      return {
+        ...cur,
+        available_products: cur.available_products.map((p) =>
+          p.product_id === productId ? { ...p, ...patch } : p
+        ),
+      };
+    });
+  }
+
   onToggleDailyItem(item: StoreInventoryItem, event: Event): void {
     const checked = (event.target as HTMLInputElement).checked;
     this.dailyToast.set(null);
     const minVal = item.min_stock_threshold && item.min_stock_threshold > 0 ? item.min_stock_threshold : 1;
     const reorderVal = checked ? (item.auto_reorder_quantity && item.auto_reorder_quantity > 0 ? item.auto_reorder_quantity : 1) : 0;
+
+    // Update UI immediately without flickering the grid
+    this.patchLocalProduct(item.product_id, {
+      is_daily_item: checked,
+      min_stock_threshold: minVal,
+      auto_reorder_quantity: reorderVal,
+    });
+
     this.api
       .toggleDailyItem(item.product_id, checked, minVal, reorderVal)
       .subscribe({
@@ -1056,35 +1079,39 @@ export class ProfileComponent implements OnInit {
               `${item.product_name} is below its minimum limit (${res.min_stock_threshold}) and added to the 5:00 PM sending queue (qty: ${res.auto_reorder_quantity}).`
             );
           }
-          this.loadInventory();
+          this.loadInventory(true);
           this.loadDailyQueue();
         },
       });
   }
 
   onMinThresholdChange(item: StoreInventoryItem, event: Event): void {
-    const val = Math.max(1, Number((event.target as HTMLInputElement).value) || 10);
+    const val = Math.max(1, Number((event.target as HTMLInputElement).value) || 1);
     this.dailyToast.set(null);
+    this.patchLocalProduct(item.product_id, { min_stock_threshold: val });
+
     this.api
       .toggleDailyItem(item.product_id, !!item.is_daily_item, val, item.auto_reorder_quantity)
       .subscribe({
         next: (res) => {
           this.dailyToast.set(`Minimum stock limit for ${item.product_name} updated to ${res.min_stock_threshold}.`);
-          this.loadInventory();
+          this.loadInventory(true);
           this.loadDailyQueue();
         },
       });
   }
 
   onAutoReorderQtyChange(item: StoreInventoryItem, event: Event): void {
-    const val = Math.max(1, Number((event.target as HTMLInputElement).value) || 25);
+    const val = Math.max(1, Number((event.target as HTMLInputElement).value) || 1);
     this.dailyToast.set(null);
+    this.patchLocalProduct(item.product_id, { auto_reorder_quantity: val });
+
     this.api
       .toggleDailyItem(item.product_id, !!item.is_daily_item, item.min_stock_threshold, val)
       .subscribe({
         next: (res) => {
           this.dailyToast.set(`Auto-order quantity for ${item.product_name} updated to ${res.auto_reorder_quantity}.`);
-          this.loadInventory();
+          this.loadInventory(true);
           this.loadDailyQueue();
         },
       });
@@ -1109,20 +1136,38 @@ export class ProfileComponent implements OnInit {
     });
   }
 
-  loadInventory(): void {
-    this.loadingInv.set(true);
+  loadInventory(silent = false): void {
+    if (!silent) {
+      this.loadingInv.set(true);
+    }
     this.api.getStoreOwnerInventory().subscribe({
       next: (summary) => {
-        this.inventorySummary.set(summary);
-        const qtyMap: Record<number, number> = {};
+        if (silent) {
+          this.inventorySummary.update((cur) =>
+            cur
+              ? {
+                  ...cur,
+                  low_stock_count: summary.low_stock_count,
+                  low_stock_products: summary.low_stock_products,
+                }
+              : summary
+          );
+        } else {
+          this.inventorySummary.set(summary);
+        }
+        const qtyMap: Record<number, number | undefined> = {};
         for (const item of summary.low_stock_products) {
           qtyMap[item.product_id] = item.recommended_order_qty;
         }
         this.restockQuantities.set(qtyMap);
-        this.loadingInv.set(false);
+        if (!silent) {
+          this.loadingInv.set(false);
+        }
       },
       error: () => {
-        this.loadingInv.set(false);
+        if (!silent) {
+          this.loadingInv.set(false);
+        }
       },
     });
   }
