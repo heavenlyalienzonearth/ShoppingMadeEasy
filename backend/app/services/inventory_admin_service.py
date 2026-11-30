@@ -686,7 +686,10 @@ def list_supplier_purchase_orders(db: Session, store_id: int) -> list[dict]:
     pos = db.scalars(
         select(SupplierPurchaseOrder)
         .options(joinedload(SupplierPurchaseOrder.items))
-        .where(SupplierPurchaseOrder.StoreId == store_id)
+        .where(
+            SupplierPurchaseOrder.StoreId == store_id,
+            SupplierPurchaseOrder.IsDeleted == False,  # noqa: E712
+        )
         .order_by(SupplierPurchaseOrder.CreatedAtUtc.desc())
     ).unique().all()
     return [_to_po_dict(po) for po in pos]
@@ -709,6 +712,7 @@ def advance_purchase_order_stage(
         .where(
             SupplierPurchaseOrder.PurchaseOrderId == purchase_order_id,
             SupplierPurchaseOrder.StoreId == store_id,
+            SupplierPurchaseOrder.IsDeleted == False,  # noqa: E712
         )
     )
     if not po:
@@ -757,3 +761,35 @@ def advance_purchase_order_stage(
     db.commit()
     db.refresh(po)
     return _to_po_dict(po)
+
+
+def delete_supplier_purchase_order(
+    db: Session,
+    store_id: int,
+    purchase_order_id: int,
+    mode: str = "soft",
+) -> dict:
+    po = db.scalar(
+        select(SupplierPurchaseOrder).where(
+            SupplierPurchaseOrder.PurchaseOrderId == purchase_order_id,
+            SupplierPurchaseOrder.StoreId == store_id,
+            SupplierPurchaseOrder.IsDeleted == False,  # noqa: E712
+        )
+    )
+    if not po:
+        raise NotFoundError("Supplier purchase order not found.", code="PO_NOT_FOUND")
+    if po.Status != "paid":
+        raise AppError(
+            "Only purchase orders with confirmed payment ('paid') can be deleted.",
+            code="INVALID_PO_STAGE",
+        )
+    if mode == "soft":
+        po.IsDeleted = True
+        po.DeletedAtUtc = datetime.now(timezone.utc)
+    elif mode == "hard":
+        db.delete(po)
+    else:
+        raise AppError("Invalid delete mode. Allowed: soft, hard.", code="INVALID_DELETE_MODE")
+
+    db.commit()
+    return {"deleted": True, "mode": mode, "purchase_order_id": purchase_order_id}

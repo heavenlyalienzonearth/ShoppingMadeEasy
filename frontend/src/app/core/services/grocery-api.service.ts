@@ -190,6 +190,16 @@ export class GroceryApiService {
     );
   }
 
+  deletePurchaseOrder(
+    purchaseOrderId: number,
+    mode: 'soft' | 'hard'
+  ): Observable<{ deleted: boolean; mode: string; purchase_order_id: number }> {
+    return this.http.delete<{ deleted: boolean; mode: string; purchase_order_id: number }>(
+      `${this.base}/store-owner/purchase-orders/${purchaseOrderId}`,
+      { params: new HttpParams().set('mode', mode) }
+    );
+  }
+
   verifyGreenTravel(orderId: number, approved: boolean): Observable<Order> {
     return this.http.post<Order>(`${this.base}/store-owner/orders/${orderId}/verify-green-travel`, {
       approved,

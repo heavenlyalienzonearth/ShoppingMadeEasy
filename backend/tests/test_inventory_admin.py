@@ -241,3 +241,82 @@ def test_daily_item_auto_reorder_email_and_po_lifecycle(client: TestClient) -> N
     assert p_res.json()["payment_sent_at_utc"] is not None
     assert p_res.json()["payment_type"] == "GPay"
     assert p_res.json()["payment_transaction_details"] == "UPI-REF-987654"
+
+    # 6. Soft delete paid PO hides it from list
+    del_res = client.delete(
+        f"/api/v1/store-owner/purchase-orders/{po['purchase_order_id']}?mode=soft",
+        headers=owner_headers,
+    )
+    assert del_res.status_code == 200
+    assert del_res.json()["deleted"] is True
+    assert del_res.json()["mode"] == "soft"
+
+    pos_after_soft = client.get("/api/v1/store-owner/purchase-orders", headers=owner_headers).json()
+    assert all(item["purchase_order_id"] != po["purchase_order_id"] for item in pos_after_soft)
+
+    # Deleting an already soft-deleted PO returns 404
+    del_again = client.delete(
+        f"/api/v1/store-owner/purchase-orders/{po['purchase_order_id']}?mode=soft",
+        headers=owner_headers,
+    )
+    assert del_again.status_code == 404
+
+
+def test_hard_delete_paid_po_and_reject_unpaid(client: TestClient) -> None:
+    EmailService.test_outbox.clear()
+    owner_headers = _login_owner(client)
+    store_id = client.get("/api/v1/auth/me", headers=owner_headers).json()["store_id"]
+
+    # Configure supplier & mark Milk as daily item with high threshold so it queues immediately
+    assert client.put(
+        "/api/v1/store-owner/settings",
+        headers=owner_headers,
+        json={
+            "pickup_reward_pct": "1.00",
+            "supplier_name": "Fresh Dairy",
+            "supplier_email": "dairy@freshsupply.example.com",
+        },
+    ).status_code == 200
+
+    inv_res = client.get("/api/v1/store-owner/inventory", headers=owner_headers)
+    milk = next(i for i in inv_res.json()["available_products"] if i["product_name"] == "A2 Farm Fresh Milk")
+    assert client.patch(
+        f"/api/v1/store-owner/inventory/{milk['product_id']}/daily-item",
+        headers=owner_headers,
+        json={"is_daily_item": True, "min_stock_threshold": milk["available_quantity"] + 10, "auto_reorder_quantity": 10},
+    ).status_code == 200
+
+    # Trigger PO creation via send-now
+    send_res = client.post("/api/v1/store-owner/daily-reorder-queue/send-now", headers=owner_headers)
+    assert send_res.status_code == 200
+    po_id = send_res.json()["purchase_order"]["purchase_order_id"]
+
+    # Cannot delete before payment is confirmed
+    bad_del = client.delete(
+        f"/api/v1/store-owner/purchase-orders/{po_id}?mode=hard",
+        headers=owner_headers,
+    )
+    assert bad_del.status_code == 400
+
+    # Advance to received -> paid
+    assert client.post(
+        f"/api/v1/store-owner/purchase-orders/{po_id}/stage",
+        headers=owner_headers,
+        json={"stage": "received"},
+    ).status_code == 200
+    assert client.post(
+        f"/api/v1/store-owner/purchase-orders/{po_id}/stage",
+        headers=owner_headers,
+        json={"stage": "paid", "payment_type": "Bank Pay", "payment_transaction_details": "NEFT-1122"},
+    ).status_code == 200
+
+    # Hard delete removes row completely
+    hard_del = client.delete(
+        f"/api/v1/store-owner/purchase-orders/{po_id}?mode=hard",
+        headers=owner_headers,
+    )
+    assert hard_del.status_code == 200
+    assert hard_del.json()["mode"] == "hard"
+
+    pos_after_hard = client.get("/api/v1/store-owner/purchase-orders", headers=owner_headers).json()
+    assert all(item["purchase_order_id"] != po_id for item in pos_after_hard)

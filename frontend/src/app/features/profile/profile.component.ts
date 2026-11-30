@@ -545,12 +545,73 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                         }
                         @if (po.status === 'paid') {
                           <span class="ok-pill">Completed</span>
+                          <button
+                            type="button"
+                            class="btn btn-danger-outline btn-sm"
+                            (click)="openDeletePoModal(po)"
+                          >
+                            Delete
+                          </button>
                         }
                       </td>
                     </tr>
                   }
                 </tbody>
               </table>
+            </div>
+          }
+
+          @if (poToDelete(); as targetPo) {
+            <div class="modal-backdrop" (click)="closeDeletePoModal()">
+              <div class="modal-card" (click)="$event.stopPropagation()">
+                <h3>Remove Paid Order ({{ targetPo.invoice_reference }})?</h3>
+                <p class="modal-sub">
+                  Choose how you would like to remove this completed order from your list:
+                </p>
+
+                <div class="delete-choice-list">
+                  <div class="delete-choice">
+                    <strong>Hide from list (Keep for records)</strong>
+                    <p>
+                      Removes this order from your screen, but safely keeps the invoice and payment
+                      details saved in the database for future reference.
+                    </p>
+                  </div>
+                  <div class="delete-choice delete-choice-danger">
+                    <strong>Delete permanently</strong>
+                    <p>
+                      Completely erases this order and its payment record forever. This cannot be undone.
+                    </p>
+                  </div>
+                </div>
+
+                <div class="modal-actions">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    [disabled]="deletingPo()"
+                    (click)="closeDeletePoModal()"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    [disabled]="deletingPo()"
+                    (click)="confirmDeletePo('soft')"
+                  >
+                    Hide from List (Keep Records)
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-danger btn-sm"
+                    [disabled]="deletingPo()"
+                    (click)="confirmDeletePo('hard')"
+                  >
+                    Delete Permanently
+                  </button>
+                </div>
+              </div>
             </div>
           }
         </section>
@@ -719,6 +780,55 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
       border-radius: 6px;
       font-size: 0.82rem;
       background: #fff;
+    }
+    .btn-danger-outline {
+      background: #fff;
+      color: #c62828;
+      border: 1px solid #ef9a9a;
+    }
+    .btn-danger-outline:hover { background: #ffebee; }
+    .btn-danger {
+      background: #c62828;
+      color: #fff;
+      border: 1px solid #b71c1c;
+    }
+    .btn-danger:hover { background: #b71c1c; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 1000;
+    }
+    .modal-card {
+      background: #fff;
+      border-radius: 12px;
+      max-width: 500px;
+      width: 100%;
+      padding: 1.35rem 1.5rem;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+    }
+    .modal-card h3 { margin: 0 0 0.4rem; font-size: 1.1rem; }
+    .modal-sub { margin: 0 0 0.9rem; color: var(--text-muted); font-size: 0.9rem; }
+    .delete-choice-list { display: flex; flex-direction: column; gap: 0.65rem; margin-bottom: 1.15rem; }
+    .delete-choice {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.65rem 0.8rem;
+      background: #f8fafc;
+    }
+    .delete-choice strong { display: block; font-size: 0.9rem; margin-bottom: 0.2rem; }
+    .delete-choice p { margin: 0; font-size: 0.82rem; color: var(--text-muted); }
+    .delete-choice-danger { border-color: #fecaca; background: #fef2f2; }
+    .delete-choice-danger strong { color: #b91c1c; }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.5rem;
+      flex-wrap: wrap;
     }
     .badge-email_sent { background: var(--warning-soft); color: #7c4a00; }
     .badge-confirmed { background: #e3f2fd; color: #0d47a1; }
@@ -901,6 +1011,8 @@ export class ProfileComponent implements OnInit {
   readonly paymentTypes: PoPaymentType[] = ['GPay', 'Cheque', 'Card', 'Bank Pay'];
   readonly poPaymentTypes = signal<Record<number, PoPaymentType>>({});
   readonly poPaymentDetails = signal<Record<number, string>>({});
+  readonly poToDelete = signal<SupplierPurchaseOrder | null>(null);
+  readonly deletingPo = signal(false);
   readonly dailyToast = signal<string | null>(null);
   readonly dailyQueue = signal<DailyReorderQueueResponse | null>(null);
   readonly sendingQueue = signal(false);
@@ -1216,6 +1328,36 @@ export class ProfileComponent implements OnInit {
       },
       error: (err) => {
         this.poError.set(err?.error?.error?.message || 'Unable to update purchase order stage.');
+      },
+    });
+  }
+
+  openDeletePoModal(po: SupplierPurchaseOrder): void {
+    this.poError.set(null);
+    this.poToDelete.set(po);
+  }
+
+  closeDeletePoModal(): void {
+    if (this.deletingPo()) return;
+    this.poToDelete.set(null);
+  }
+
+  confirmDeletePo(mode: 'soft' | 'hard'): void {
+    const po = this.poToDelete();
+    if (!po) return;
+    this.deletingPo.set(true);
+    this.poError.set(null);
+    this.api.deletePurchaseOrder(po.purchase_order_id, mode).subscribe({
+      next: () => {
+        this.purchaseOrders.set(
+          this.purchaseOrders().filter((p) => p.purchase_order_id !== po.purchase_order_id)
+        );
+        this.deletingPo.set(false);
+        this.poToDelete.set(null);
+      },
+      error: (err) => {
+        this.deletingPo.set(false);
+        this.poError.set(err?.error?.error?.message || 'Unable to remove purchase order.');
       },
     });
   }

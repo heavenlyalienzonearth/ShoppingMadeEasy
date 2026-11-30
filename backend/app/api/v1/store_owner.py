@@ -324,6 +324,19 @@ def advance_purchase_order_stage(
     )
 
 
+@router.delete("/store-owner/purchase-orders/{purchase_order_id}")
+def delete_purchase_order(
+    purchase_order_id: int,
+    mode: str = Query(default="soft", pattern="^(soft|hard)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return inventory_admin_service.delete_supplier_purchase_order(
+        db, store_id=store_id, purchase_order_id=purchase_order_id, mode=mode
+    )
+
+
 @router.get("/store-owner/suppliers")
 def list_store_suppliers(
     current_user: User = Depends(get_current_user),
