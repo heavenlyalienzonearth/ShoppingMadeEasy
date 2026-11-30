@@ -176,11 +176,17 @@ export class GroceryApiService {
 
   advancePurchaseOrderStage(
     purchaseOrderId: number,
-    stage: 'confirmed' | 'received' | 'paid'
+    stage: 'confirmed' | 'received' | 'paid',
+    paymentType?: string,
+    paymentTransactionDetails?: string
   ): Observable<SupplierPurchaseOrder> {
     return this.http.post<SupplierPurchaseOrder>(
       `${this.base}/store-owner/purchase-orders/${purchaseOrderId}/stage`,
-      { stage }
+      {
+        stage,
+        ...(paymentType ? { payment_type: paymentType } : {}),
+        ...(paymentTransactionDetails ? { payment_transaction_details: paymentTransactionDetails } : {}),
+      }
     );
   }
 

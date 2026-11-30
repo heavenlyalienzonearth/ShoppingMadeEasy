@@ -230,8 +230,14 @@ def test_daily_item_auto_reorder_email_and_po_lifecycle(client: TestClient) -> N
     p_res = client.post(
         f"/api/v1/store-owner/purchase-orders/{po['purchase_order_id']}/stage",
         headers=owner_headers,
-        json={"stage": "paid"},
+        json={
+            "stage": "paid",
+            "payment_type": "GPay",
+            "payment_transaction_details": "UPI-REF-987654",
+        },
     )
     assert p_res.status_code == 200
     assert p_res.json()["status"] == "paid"
     assert p_res.json()["payment_sent_at_utc"] is not None
+    assert p_res.json()["payment_type"] == "GPay"
+    assert p_res.json()["payment_transaction_details"] == "UPI-REF-987654"

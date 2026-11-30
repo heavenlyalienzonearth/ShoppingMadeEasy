@@ -103,6 +103,8 @@ export interface DailyReorderQueueResponse {
   items: DailyReorderQueueItem[];
 }
 
+export type PoPaymentType = 'GPay' | 'Cheque' | 'Card' | 'Bank Pay';
+
 export interface SupplierPurchaseOrder {
   purchase_order_id: number;
   invoice_reference: string;
@@ -117,6 +119,8 @@ export interface SupplierPurchaseOrder {
   confirmed_at_utc: string | null;
   received_at_utc: string | null;
   payment_sent_at_utc: string | null;
+  payment_type: PoPaymentType | null;
+  payment_transaction_details: string | null;
   created_at_utc: string;
   items: {
     product_id: number;

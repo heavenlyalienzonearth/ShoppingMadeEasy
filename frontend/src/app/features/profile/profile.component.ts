@@ -4,6 +4,7 @@ import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angu
 import {
   DailyReorderQueueResponse,
   InventoryUploadResult,
+  PoPaymentType,
   StoreInventoryItem,
   StoreOwnerInventorySummary,
   SupplierPurchaseOrder,
@@ -497,6 +498,14 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                         @if (po.payment_sent_at_utc) {
                           <div><strong>Paid:</strong> {{ po.payment_sent_at_utc | date:'short' }}</div>
                         }
+                        @if (po.payment_type) {
+                          <div>
+                            <strong>Payment:</strong> {{ po.payment_type }}
+                            @if (po.payment_transaction_details) {
+                              <span>— {{ po.payment_transaction_details }}</span>
+                            }
+                          </div>
+                        }
                       </td>
                       <td class="po-actions">
                         @if (po.status === 'email_sent') {
@@ -510,9 +519,29 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                           </button>
                         }
                         @if (po.status === 'received') {
-                          <button type="button" class="btn btn-secondary btn-sm" (click)="advancePo(po, 'paid')">
-                            Mark Payment Sent
-                          </button>
+                          <div class="po-pay-box">
+                            <select
+                              class="po-pay-select"
+                              aria-label="Payment Type"
+                              [ngModel]="getPoPaymentType(po.purchase_order_id)"
+                              (ngModelChange)="setPoPaymentType(po.purchase_order_id, $event)"
+                            >
+                              @for (pt of paymentTypes; track pt) {
+                                <option [value]="pt">{{ pt }}</option>
+                              }
+                            </select>
+                            <input
+                              type="text"
+                              class="po-pay-input"
+                              placeholder="Transaction details / Ref #"
+                              aria-label="Transaction Details"
+                              [ngModel]="getPoPaymentDetails(po.purchase_order_id)"
+                              (ngModelChange)="setPoPaymentDetails(po.purchase_order_id, $event)"
+                            />
+                            <button type="button" class="btn btn-secondary btn-sm" (click)="markPoPaid(po)">
+                              Mark Payment Sent
+                            </button>
+                          </div>
                         }
                         @if (po.status === 'paid') {
                           <span class="ok-pill">Completed</span>
@@ -677,6 +706,20 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
     .po-item { font-size: 0.82rem; }
     .audit-cell { font-size: 0.78rem; color: var(--text-muted); }
     .po-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+    .po-pay-box {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      min-width: 190px;
+    }
+    .po-pay-select,
+    .po-pay-input {
+      padding: 0.35rem 0.5rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.82rem;
+      background: #fff;
+    }
     .badge-email_sent { background: var(--warning-soft); color: #7c4a00; }
     .badge-confirmed { background: #e3f2fd; color: #0d47a1; }
     .badge-received { background: var(--accent-soft); color: #9a4d09; }
@@ -855,6 +898,9 @@ export class ProfileComponent implements OnInit {
 
   readonly purchaseOrders = signal<SupplierPurchaseOrder[]>([]);
   readonly poError = signal<string | null>(null);
+  readonly paymentTypes: PoPaymentType[] = ['GPay', 'Cheque', 'Card', 'Bank Pay'];
+  readonly poPaymentTypes = signal<Record<number, PoPaymentType>>({});
+  readonly poPaymentDetails = signal<Record<number, string>>({});
   readonly dailyToast = signal<string | null>(null);
   readonly dailyQueue = signal<DailyReorderQueueResponse | null>(null);
   readonly sendingQueue = signal(false);
@@ -1122,9 +1168,42 @@ export class ProfileComponent implements OnInit {
       });
   }
 
-  advancePo(po: SupplierPurchaseOrder, stage: 'confirmed' | 'received' | 'paid'): void {
+  getPoPaymentType(poId: number): PoPaymentType {
+    return this.poPaymentTypes()[poId] ?? 'GPay';
+  }
+
+  setPoPaymentType(poId: number, paymentType: PoPaymentType): void {
+    this.poPaymentTypes.update((cur) => ({ ...cur, [poId]: paymentType }));
+  }
+
+  getPoPaymentDetails(poId: number): string {
+    return this.poPaymentDetails()[poId] ?? '';
+  }
+
+  setPoPaymentDetails(poId: number, details: string): void {
+    this.poPaymentDetails.update((cur) => ({ ...cur, [poId]: details }));
+  }
+
+  markPoPaid(po: SupplierPurchaseOrder): void {
+    const paymentType = this.getPoPaymentType(po.purchase_order_id);
+    const details = this.getPoPaymentDetails(po.purchase_order_id).trim();
+    if (!details) {
+      this.poError.set(`Please enter transaction details for ${paymentType}.`);
+      return;
+    }
+    this.advancePo(po, 'paid', paymentType, details);
+  }
+
+  advancePo(
+    po: SupplierPurchaseOrder,
+    stage: 'confirmed' | 'received' | 'paid',
+    paymentType?: PoPaymentType,
+    paymentTransactionDetails?: string
+  ): void {
     this.poError.set(null);
-    this.api.advancePurchaseOrderStage(po.purchase_order_id, stage).subscribe({
+    this.api
+      .advancePurchaseOrderStage(po.purchase_order_id, stage, paymentType, paymentTransactionDetails)
+      .subscribe({
       next: (updated) => {
         this.purchaseOrders.set(
           this.purchaseOrders().map((p) =>

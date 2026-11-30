@@ -44,6 +44,8 @@ class DailyItemToggleRequest(BaseModel):
 
 class PurchaseOrderStageRequest(BaseModel):
     stage: str
+    payment_type: str | None = Field(default=None, max_length=32)
+    payment_transaction_details: str | None = Field(default=None, max_length=255)
 
 
 class SupplierCreateRequest(BaseModel):
@@ -313,7 +315,12 @@ def advance_purchase_order_stage(
 ) -> dict:
     store_id = _require_store_owner(current_user)
     return inventory_admin_service.advance_purchase_order_stage(
-        db, store_id=store_id, purchase_order_id=purchase_order_id, stage=payload.stage
+        db,
+        store_id=store_id,
+        purchase_order_id=purchase_order_id,
+        stage=payload.stage,
+        payment_type=payload.payment_type,
+        payment_transaction_details=payload.payment_transaction_details,
     )
 
 

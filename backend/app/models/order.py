@@ -107,6 +107,8 @@ class SupplierPurchaseOrder(Base):
     ConfirmedAtUtc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ReceivedAtUtc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     PaymentSentAtUtc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    PaymentType: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    PaymentTransactionDetails: Mapped[str | None] = mapped_column(String(255), nullable=True)
     CreatedAtUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     store: Mapped["Store"] = relationship()

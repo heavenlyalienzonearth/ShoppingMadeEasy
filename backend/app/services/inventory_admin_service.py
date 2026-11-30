@@ -454,6 +454,8 @@ def _to_po_dict(po: SupplierPurchaseOrder) -> dict:
         "confirmed_at_utc": _as_utc(po.ConfirmedAtUtc),
         "received_at_utc": _as_utc(po.ReceivedAtUtc),
         "payment_sent_at_utc": _as_utc(po.PaymentSentAtUtc),
+        "payment_type": po.PaymentType,
+        "payment_transaction_details": po.PaymentTransactionDetails,
         "created_at_utc": _as_utc(po.CreatedAtUtc),
         "items": [
             {
@@ -690,11 +692,16 @@ def list_supplier_purchase_orders(db: Session, store_id: int) -> list[dict]:
     return [_to_po_dict(po) for po in pos]
 
 
+ALLOWED_PO_PAYMENT_TYPES = {"GPay", "Cheque", "Card", "Bank Pay"}
+
+
 def advance_purchase_order_stage(
     db: Session,
     store_id: int,
     purchase_order_id: int,
     stage: str,
+    payment_type: str | None = None,
+    payment_transaction_details: str | None = None,
 ) -> dict:
     po = db.scalar(
         select(SupplierPurchaseOrder)
@@ -731,6 +738,17 @@ def advance_purchase_order_stage(
     elif stage == "paid":
         if po.Status != "received":
             raise AppError("Items must be marked received before marking payment sent.", code="INVALID_PO_STAGE")
+        if payment_type is not None:
+            cleaned_type = payment_type.strip()
+            if cleaned_type not in ALLOWED_PO_PAYMENT_TYPES:
+                raise AppError(
+                    "Invalid payment type. Allowed: GPay, Cheque, Card, Bank Pay.",
+                    code="INVALID_PAYMENT_TYPE",
+                )
+            po.PaymentType = cleaned_type
+        if payment_transaction_details is not None:
+            cleaned_details = payment_transaction_details.strip()
+            po.PaymentTransactionDetails = cleaned_details or None
         po.Status = "paid"
         po.PaymentSentAtUtc = now
     else:
