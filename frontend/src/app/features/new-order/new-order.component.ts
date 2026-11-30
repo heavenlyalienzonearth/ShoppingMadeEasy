@@ -563,13 +563,15 @@ export class NewOrderComponent implements OnInit {
   loadInventory(): void {
     const store = this.cart.selectedStore();
     if (!store) return;
+    const isFiltered =
+      this.productSearch().trim().length > 0 || this.selectedCategoryId() !== null;
     this.loadingInventory.set(true);
     this.api
       .getStoreInventory(store.store_id, this.productSearch(), this.selectedCategoryId())
       .subscribe({
         next: (items) => {
           this.inventory.set(items);
-          this.cart.reconcileWithInventory(items);
+          this.cart.reconcileWithInventory(items, isFiltered);
           this.loadingInventory.set(false);
         },
         error: () => {

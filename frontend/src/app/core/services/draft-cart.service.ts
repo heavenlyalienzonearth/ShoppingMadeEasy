@@ -117,13 +117,13 @@ export class DraftCartService {
     }
   }
 
-  reconcileWithInventory(inventory: StoreInventoryItem[]): void {
+  reconcileWithInventory(inventory: StoreInventoryItem[], isFiltered = false): void {
     const cur = this.state();
     const invMap = new Map(inventory.map((i) => [i.product_id, i]));
     const updatedItems = cur.items.map((item) => {
       const match = invMap.get(item.product_id);
       if (!match) {
-        return { ...item, available_quantity: 0, is_available: false };
+        return isFiltered ? item : { ...item, available_quantity: 0, is_available: false };
       }
       return {
         ...item,
