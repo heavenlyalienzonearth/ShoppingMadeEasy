@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
-import { Order } from '../../core/models/api.models';
+import { FormsModule } from '@angular/forms';
+import { Order, SupplierRecord } from '../../core/models/api.models';
 import { AuthService } from '../../core/services/auth.service';
 import { GroceryApiService } from '../../core/services/grocery-api.service';
 import { StoreSoundService } from '../../core/services/store-sound.service';
@@ -14,7 +15,7 @@ interface WsOrderEvent {
 @Component({
   selector: 'app-store-owner-dashboard',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FormsModule],
   template: `
     <div class="page">
       <section class="header-card card">
@@ -34,6 +35,68 @@ interface WsOrderEvent {
           </button>
         </div>
       </section>
+
+      @if (overdueSuppliers().length > 0) {
+        <section class="alert alert-warning overdue-alert" role="alert">
+          <div class="overdue-head">
+            <strong>⚠ Overdue Supplier Monthly Rate-Chart Alert ({{ overdueSuppliers().length }})</strong>
+          </div>
+          <div class="overdue-list">
+            @for (sup of overdueSuppliers(); track sup.supplier_id) {
+              <div class="overdue-item">
+                <div>
+                  <strong>{{ sup.supplier_name }}</strong> ({{ sup.email }} · {{ sup.contact_number }})
+                  <div class="overdue-reason">{{ sup.overdue_reason }}</div>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" (click)="openPromiseModal(sup)">
+                  Talked to Supplier / Set Promised Date
+                </button>
+              </div>
+            }
+          </div>
+        </section>
+      }
+
+      @if (resolvingSupplier(); as rs) {
+        <section class="card promise-card" role="dialog" aria-label="Update supplier promised email date">
+          <h2>Resolve Overdue Rate Chart — {{ rs.supplier_name }}</h2>
+          <p class="sub">Enter the promised date when {{ rs.supplier_name }} will email the updated rate chart and your call notes. This overrides the previous due date and clears the alert.</p>
+          <div class="promise-grid">
+            <div class="form-group">
+              <label for="prom-date">Promised Email Date</label>
+              <input
+                id="prom-date"
+                type="date"
+                class="form-control"
+                [ngModel]="promisedDateInput()"
+                (ngModelChange)="promisedDateInput.set($event)"
+              />
+            </div>
+            <div class="form-group">
+              <label for="prom-comment">Comment (Call Notes)</label>
+              <input
+                id="prom-comment"
+                type="text"
+                class="form-control"
+                placeholder="e.g., Spoke with supplier; will send Excel on promised date"
+                [ngModel]="promisedCommentInput()"
+                (ngModelChange)="promisedCommentInput.set($event)"
+              />
+            </div>
+          </div>
+          <div class="promise-actions">
+            <button type="button" class="btn btn-secondary btn-sm" (click)="resolvingSupplier.set(null)">Cancel</button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              [disabled]="!promisedDateInput() || !promisedCommentInput().trim()"
+              (click)="submitPromiseDate()"
+            >
+              Save &amp; Clear Notification
+            </button>
+          </div>
+        </section>
+      }
 
       @if (latestAlert(); as alert) {
         <div class="alert alert-success live-banner" role="status">
@@ -398,6 +461,22 @@ interface WsOrderEvent {
       padding: 0.1rem 0.45rem;
       border-radius: 999px;
     }
+    .overdue-alert { margin: 0; display: flex; flex-direction: column; gap: 0.65rem; }
+    .overdue-list { display: flex; flex-direction: column; gap: 0.55rem; }
+    .overdue-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      flex-wrap: wrap;
+      padding-top: 0.45rem;
+      border-top: 1px dashed #e6c48a;
+    }
+    .overdue-reason { font-size: 0.82rem; color: #7c4a00; }
+    .promise-card { border-color: var(--primary); }
+    .promise-card h2 { margin: 0 0 0.35rem; font-size: 1.1rem; }
+    .promise-grid { display: grid; grid-template-columns: 220px 1fr; gap: 1rem; margin-top: 0.75rem; }
+    .promise-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
     @keyframes pulseIn {
       from { transform: translateY(-6px); opacity: 0; }
       to { transform: translateY(0); opacity: 1; }
@@ -417,6 +496,12 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
   readonly highlightedOrderIds = signal<Set<number>>(new Set());
   readonly activeView = signal<'all' | 'dispatch'>('all');
   readonly nowMs = signal(Date.now());
+  readonly suppliers = signal<SupplierRecord[]>([]);
+  readonly resolvingSupplier = signal<SupplierRecord | null>(null);
+  readonly promisedDateInput = signal('');
+  readonly promisedCommentInput = signal('');
+
+  readonly overdueSuppliers = computed(() => this.suppliers().filter((s) => s.is_overdue));
 
   private socket: WebSocket | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -494,9 +579,39 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     void this.sound.unlock();
     this.loadOrders();
+    this.loadSuppliers();
     this.connectWebSocket();
     // Refresh time-bucket placement every 30s so orders move automatically as delivery approaches
     this.tickTimer = setInterval(() => this.nowMs.set(Date.now()), 30000);
+  }
+
+  loadSuppliers(): void {
+    this.api.getStoreSuppliers().subscribe({
+      next: (list) => this.suppliers.set(list),
+    });
+  }
+
+  openPromiseModal(sup: SupplierRecord): void {
+    this.resolvingSupplier.set(sup);
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 2);
+    this.promisedDateInput.set(tomorrow.toISOString().slice(0, 10));
+    this.promisedCommentInput.set('');
+  }
+
+  submitPromiseDate(): void {
+    const sup = this.resolvingSupplier();
+    if (!sup || !this.promisedDateInput() || !this.promisedCommentInput().trim()) return;
+    const isoUtc = new Date(`${this.promisedDateInput()}T18:00:00Z`).toISOString();
+    this.api.setSupplierPromiseDate(sup.supplier_id, isoUtc, this.promisedCommentInput()).subscribe({
+      next: () => {
+        this.resolvingSupplier.set(null);
+        this.loadSuppliers();
+      },
+      error: (err) => {
+        this.errorMsg.set(err?.error?.error?.message || 'Unable to update promised date.');
+      },
+    });
   }
 
   ngOnDestroy(): void {

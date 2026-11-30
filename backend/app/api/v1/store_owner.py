@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 
 import jwt
 from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, WebSocket, WebSocketDisconnect, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
@@ -16,7 +17,7 @@ from app.db.session import get_db
 from app.models import Order, Store, User, WalletTransaction
 from app.schemas.order import OrderResponse
 from app.schemas.store import StoreResponse
-from app.services import inventory_admin_service
+from app.services import inventory_admin_service, supplier_service
 from app.services.notification_manager import notification_manager
 from app.services.order_service import _to_order_response
 
@@ -31,6 +32,27 @@ class StoreOrderStatusUpdate(BaseModel):
 
 class StoreSettingsUpdateRequest(BaseModel):
     pickup_reward_pct: Decimal
+    supplier_name: str | None = Field(default=None, min_length=2, max_length=150)
+    supplier_email: EmailStr | None = None
+
+
+class DailyItemToggleRequest(BaseModel):
+    is_daily_item: bool
+
+
+class PurchaseOrderStageRequest(BaseModel):
+    stage: str
+
+
+class SupplierCreateRequest(BaseModel):
+    supplier_name: str = Field(..., min_length=2, max_length=150)
+    email: EmailStr
+    contact_number: str = Field(..., min_length=5, max_length=40)
+
+
+class SupplierPromiseDateRequest(BaseModel):
+    promised_date_utc: datetime
+    comment: str = Field(..., min_length=2, max_length=500)
 
 
 class GreenTravelVerificationRequest(BaseModel):
@@ -200,6 +222,10 @@ def update_store_settings(
         raise NotFoundError("Store not found.", code="STORE_NOT_FOUND")
 
     store.PickupRewardPct = pct
+    if payload.supplier_name is not None:
+        store.SupplierName = payload.supplier_name.strip()
+    if payload.supplier_email is not None:
+        store.SupplierEmail = payload.supplier_email.strip().lower()
     db.commit()
     db.refresh(store)
     return StoreResponse(
@@ -213,8 +239,129 @@ def update_store_settings(
         latitude=store.Latitude,
         longitude=store.Longitude,
         pickup_reward_pct=store.PickupRewardPct,
+        supplier_name=store.SupplierName,
+        supplier_email=store.SupplierEmail,
         is_active=store.IsActive,
     )
+
+
+@router.patch("/store-owner/inventory/{product_id}/daily-item")
+def toggle_daily_item(
+    product_id: int,
+    payload: DailyItemToggleRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return inventory_admin_service.toggle_daily_item(
+        db, store_id=store_id, product_id=product_id, is_daily_item=payload.is_daily_item, settings=settings
+    )
+
+
+@router.get("/store-owner/purchase-orders")
+def list_purchase_orders(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    store_id = _require_store_owner(current_user)
+    return inventory_admin_service.list_supplier_purchase_orders(db, store_id=store_id)
+
+
+@router.post("/store-owner/purchase-orders/{purchase_order_id}/stage")
+def advance_purchase_order_stage(
+    purchase_order_id: int,
+    payload: PurchaseOrderStageRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return inventory_admin_service.advance_purchase_order_stage(
+        db, store_id=store_id, purchase_order_id=purchase_order_id, stage=payload.stage
+    )
+
+
+@router.get("/store-owner/suppliers")
+def list_store_suppliers(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> list[dict]:
+    store_id = _require_store_owner(current_user)
+    return supplier_service.list_suppliers(db, store_id=store_id, settings=settings)
+
+
+@router.post("/store-owner/suppliers", status_code=status.HTTP_201_CREATED)
+def create_store_supplier(
+    payload: SupplierCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return supplier_service.create_supplier(
+        db,
+        store_id=store_id,
+        supplier_name=payload.supplier_name,
+        email_addr=payload.email,
+        contact_number=payload.contact_number,
+        settings=settings,
+    )
+
+
+@router.get("/store-owner/suppliers/rate-chart-template")
+def download_rate_chart_template(current_user: User = Depends(get_current_user)) -> Response:
+    _require_store_owner(current_user)
+    data = supplier_service.generate_rate_chart_template()
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="supplier_rate_chart_template.xlsx"'},
+    )
+
+
+@router.post("/store-owner/suppliers/{supplier_id}/upload-rate-chart")
+async def upload_supplier_rate_chart(
+    supplier_id: int,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
+        raise AppError("Please upload a valid .xlsx rate-chart file.", code="INVALID_FILE_TYPE")
+    data = await file.read()
+    return supplier_service.upload_supplier_rate_chart_excel(db, store_id, supplier_id, data, settings)
+
+
+@router.post("/store-owner/suppliers/{supplier_id}/promise-date")
+def set_supplier_promise_date(
+    supplier_id: int,
+    payload: SupplierPromiseDateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return supplier_service.set_supplier_promised_date(
+        db,
+        store_id=store_id,
+        supplier_id=supplier_id,
+        promised_date_utc=payload.promised_date_utc,
+        comment=payload.comment,
+        settings=settings,
+    )
+
+
+@router.post("/store-owner/suppliers/sync-emails")
+def sync_supplier_rate_chart_emails(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return supplier_service.sync_supplier_emails_from_imap(db, store_id=store_id, settings=settings)
 
 
 @router.post("/store-owner/orders/{order_id}/verify-green-travel", response_model=OrderResponse)

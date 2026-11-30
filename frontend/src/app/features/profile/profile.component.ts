@@ -5,6 +5,9 @@ import {
   InventoryUploadResult,
   StoreInventoryItem,
   StoreOwnerInventorySummary,
+  SupplierPurchaseOrder,
+  SupplierRateUploadResult,
+  SupplierRecord,
 } from '../../core/models/api.models';
 import { AuthService } from '../../core/services/auth.service';
 import { ConfigService } from '../../core/services/config.service';
@@ -83,13 +86,36 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
               </div>
             </div>
 
+            <div class="form-group">
+              <label for="sup-default-name">Default Supplier Name (for Auto-Reorder)</label>
+              <input
+                id="sup-default-name"
+                type="text"
+                class="form-control"
+                [ngModel]="supplierName()"
+                (ngModelChange)="supplierName.set($event)"
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="sup-default-email">Supplier Email ID (Auto-Receives PDF Invoices)</label>
+              <input
+                id="sup-default-email"
+                type="email"
+                class="form-control"
+                placeholder="supplier@example.com"
+                [ngModel]="supplierEmail()"
+                (ngModelChange)="supplierEmail.set($event)"
+              />
+            </div>
+
             <button
               type="button"
               class="btn btn-primary"
               [disabled]="savingStore()"
               (click)="saveStoreReward()"
             >
-              {{ savingStore() ? 'Saving...' : 'Save Store Reward Setting' }}
+              {{ savingStore() ? 'Saving...' : 'Save Store & Supplier Settings' }}
             </button>
           </div>
         }
@@ -261,6 +287,13 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
         @if (inventorySummary(); as inv) {
           <section class="card">
             <h2>All Available Products in Store ({{ inv.total_products_count }})</h2>
+            <p class="sub">
+              Mark fast-moving items as <strong>Daily Item</strong> to automatically generate and email a PDF
+              invoice to your supplier the moment stock drops below {{ inv.low_stock_threshold }}.
+            </p>
+            @if (dailyToast()) {
+              <div class="alert alert-success">{{ dailyToast() }}</div>
+            }
             <div class="table-wrap">
               <table>
                 <thead>
@@ -270,6 +303,7 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                     <th>Unit</th>
                     <th>Price</th>
                     <th>Available Qty</th>
+                    <th>Daily Item (Auto-Reorder)</th>
                     <th>Tags</th>
                   </tr>
                 </thead>
@@ -281,6 +315,16 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                       <td>{{ p.unit_of_measure }}</td>
                       <td>{{ p.currency_code }} {{ p.unit_price | number:'1.2-2' }}</td>
                       <td>{{ p.available_quantity }}</td>
+                      <td>
+                        <label class="daily-toggle">
+                          <input
+                            type="checkbox"
+                            [checked]="!!p.is_daily_item"
+                            (change)="onToggleDailyItem(p, $event)"
+                          />
+                          <span>{{ p.is_daily_item ? 'Daily' : 'Standard' }}</span>
+                        </label>
+                      </td>
                       <td>
                         @if (p.is_seasonal) {
                           <span class="tag-seasonal">Seasonal</span>
@@ -298,6 +342,193 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
             </div>
           </section>
         }
+
+        <section class="card">
+          <h2>Automated Supplier Purchase Orders &amp; Payment Tracking</h2>
+          <p class="sub">
+            Track auto-emailed supplier invoices from email dispatch through supplier call confirmation,
+            stock receipt, and payment completion with full date &amp; time audit history.
+          </p>
+          @if (poError()) {
+            <div class="alert alert-error">{{ poError() }}</div>
+          }
+          @if (purchaseOrders().length === 0) {
+            <p class="sub">No automated supplier purchase orders yet.</p>
+          } @else {
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Invoice ID</th>
+                    <th>Supplier</th>
+                    <th>Items &amp; Total</th>
+                    <th>Status</th>
+                    <th>Audit Timestamps</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (po of purchaseOrders(); track po.purchase_order_id) {
+                    <tr>
+                      <td><strong>{{ po.invoice_reference }}</strong></td>
+                      <td>
+                        <div>{{ po.supplier_name }}</div>
+                        <small>{{ po.supplier_email }}</small>
+                      </td>
+                      <td>
+                        @for (it of po.items; track it.product_id) {
+                          <div class="po-item">{{ it.order_quantity }}× {{ it.product_name }}</div>
+                        }
+                        <strong>{{ po.currency_code }} {{ po.total_amount | number:'1.2-2' }}</strong>
+                      </td>
+                      <td><span class="badge" [class]="'badge-' + po.status">{{ po.status }}</span></td>
+                      <td class="audit-cell">
+                        @if (po.email_sent_at_utc) {
+                          <div><strong>Emailed:</strong> {{ po.email_sent_at_utc | date:'short' }}</div>
+                        }
+                        @if (po.confirmed_at_utc) {
+                          <div><strong>Confirmed:</strong> {{ po.confirmed_at_utc | date:'short' }}</div>
+                        }
+                        @if (po.received_at_utc) {
+                          <div><strong>Received:</strong> {{ po.received_at_utc | date:'short' }}</div>
+                        }
+                        @if (po.payment_sent_at_utc) {
+                          <div><strong>Paid:</strong> {{ po.payment_sent_at_utc | date:'short' }}</div>
+                        }
+                      </td>
+                      <td class="po-actions">
+                        @if (po.status === 'email_sent') {
+                          <button type="button" class="btn btn-primary btn-sm" (click)="advancePo(po, 'confirmed')">
+                            Mark Confirmed
+                          </button>
+                        }
+                        @if (po.status === 'email_sent' || po.status === 'confirmed') {
+                          <button type="button" class="btn btn-primary btn-sm" (click)="advancePo(po, 'received')">
+                            Mark Received
+                          </button>
+                        }
+                        @if (po.status === 'received') {
+                          <button type="button" class="btn btn-secondary btn-sm" (click)="advancePo(po, 'paid')">
+                            Mark Payment Sent
+                          </button>
+                        }
+                        @if (po.status === 'paid') {
+                          <span class="ok-pill">Completed</span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </section>
+
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2>Suppliers &amp; Monthly Rate Charts</h2>
+              <p class="sub">
+                Manage multiple suppliers (email &amp; contact number), sync monthly Excel rate-chart emails,
+                and track price increases, decreases, newly added, and discontinued products.
+              </p>
+            </div>
+            <div class="sup-top-actions">
+              <button type="button" class="btn btn-secondary btn-sm" (click)="downloadRateChartTemplate()">
+                ⬇ Rate-Chart Template (.xlsx)
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="syncSupplierEmails()">
+                ✉ Sync Supplier Emails
+              </button>
+            </div>
+          </div>
+
+          @if (supplierToast()) {
+            <div class="alert alert-success">{{ supplierToast() }}</div>
+          }
+          @if (supplierError()) {
+            <div class="alert alert-error">{{ supplierError() }}</div>
+          }
+
+          <div class="add-supplier-row">
+            <input type="text" class="form-control" placeholder="Supplier Name" [ngModel]="newSupName()" (ngModelChange)="newSupName.set($event)" />
+            <input type="email" class="form-control" placeholder="Supplier Email" [ngModel]="newSupEmail()" (ngModelChange)="newSupEmail.set($event)" />
+            <input type="text" class="form-control" placeholder="Contact Number" [ngModel]="newSupPhone()" (ngModelChange)="newSupPhone.set($event)" />
+            <button type="button" class="btn btn-primary btn-sm" [disabled]="!newSupName() || !newSupEmail() || !newSupPhone()" (click)="addSupplier()">
+              + Add Supplier
+            </button>
+          </div>
+
+          @for (sup of suppliers(); track sup.supplier_id) {
+            <div class="supplier-card">
+              <div class="sup-header">
+                <div>
+                  <strong>{{ sup.supplier_name }}</strong>
+                  @if (sup.is_overdue) {
+                    <span class="low-pill">Overdue Rate Chart</span>
+                  }
+                  <div class="sup-meta">
+                    {{ sup.email }} · {{ sup.contact_number }} ·
+                    Last Rate Chart: {{ sup.last_rate_chart_uploaded_at_utc ? (sup.last_rate_chart_uploaded_at_utc | date:'mediumDate') : 'Never' }}
+                    @if (sup.promised_next_email_date_utc) {
+                      · Promised: {{ sup.promised_next_email_date_utc | date:'mediumDate' }} ({{ sup.owner_comment }})
+                    }
+                  </div>
+                </div>
+                <div class="sup-controls">
+                  <input type="file" accept=".xlsx,.xlsm" (change)="onRateChartSelected(sup.supplier_id, $event)" [attr.aria-label]="'Upload rate chart for ' + sup.supplier_name" />
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="expandedSupplierId.set(expandedSupplierId() === sup.supplier_id ? null : sup.supplier_id)">
+                    {{ expandedSupplierId() === sup.supplier_id ? 'Hide Rate Chart' : 'View Rate Chart (' + sup.rate_chart.length + ')' }}
+                  </button>
+                </div>
+              </div>
+
+              @if (expandedSupplierId() === sup.supplier_id) {
+                <div class="table-wrap rate-table">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Product</th>
+                        <th>Unit</th>
+                        <th>Current Rate</th>
+                        <th>Previous Rate</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (r of sup.rate_chart; track r.supplier_rate_id) {
+                        <tr>
+                          <td>{{ r.product_name }}</td>
+                          <td>{{ r.unit_of_measure }}</td>
+                          <td><strong>{{ sup.currency_code }} {{ r.supplier_unit_price | number:'1.2-2' }}</strong></td>
+                          <td>
+                            @if (r.previous_unit_price !== null) {
+                              {{ sup.currency_code }} {{ r.previous_unit_price | number:'1.2-2' }}
+                              @if (r.price_change_pct !== null) {
+                                <small [class]="r.price_change_pct > 0 ? 'price-up' : 'price-down'">
+                                  ({{ r.price_change_pct > 0 ? '+' : '' }}{{ r.price_change_pct }}%)
+                                </small>
+                              }
+                            } @else {
+                              —
+                            }
+                          </td>
+                          <td>
+                            @if (r.is_available) {
+                              <span class="ok-pill">Available</span>
+                            } @else {
+                              <span class="low-pill">Discontinued</span>
+                            }
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </div>
+          }
+        </section>
       }
     </div>
   `,
@@ -343,6 +574,36 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
     }
     .upload-actions { margin-bottom: 0.75rem; }
     .upload-row { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+    .daily-toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.84rem; cursor: pointer; }
+    .po-item { font-size: 0.82rem; }
+    .audit-cell { font-size: 0.78rem; color: var(--text-muted); }
+    .po-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+    .badge-email_sent { background: var(--warning-soft); color: #7c4a00; }
+    .badge-confirmed { background: #e3f2fd; color: #0d47a1; }
+    .badge-received { background: var(--accent-soft); color: #9a4d09; }
+    .badge-paid { background: var(--primary-soft); color: var(--primary); }
+    .sup-top-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .add-supplier-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 180px auto;
+      gap: 0.6rem;
+      margin-bottom: 1rem;
+    }
+    .supplier-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 0.85rem 1rem;
+      margin-bottom: 0.75rem;
+    }
+    .sup-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .sup-meta { font-size: 0.82rem; color: var(--text-muted); margin-top: 0.2rem; }
+    .sup-controls { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+    .rate-table { margin-top: 0.75rem; }
+    .price-up { color: var(--danger); font-weight: 700; }
+    .price-down { color: var(--primary); font-weight: 700; }
+    @media (max-width: 820px) {
+      .add-supplier-row { grid-template-columns: 1fr; }
+    }
   `],
 })
 export class ProfileComponent implements OnInit {
@@ -365,8 +626,21 @@ export class ProfileComponent implements OnInit {
   readonly inventorySummary = signal<StoreOwnerInventorySummary | null>(null);
   readonly restockQuantities = signal<Record<number, number | undefined>>({});
   readonly supplierName = signal('GreenBasket Wholesale Supplier');
+  readonly supplierEmail = signal('');
   readonly generatingInvoice = signal(false);
   readonly invoiceError = signal<string | null>(null);
+
+  readonly purchaseOrders = signal<SupplierPurchaseOrder[]>([]);
+  readonly poError = signal<string | null>(null);
+  readonly dailyToast = signal<string | null>(null);
+
+  readonly suppliers = signal<SupplierRecord[]>([]);
+  readonly expandedSupplierId = signal<number | null>(null);
+  readonly newSupName = signal('');
+  readonly newSupEmail = signal('');
+  readonly newSupPhone = signal('');
+  readonly supplierToast = signal<string | null>(null);
+  readonly supplierError = signal<string | null>(null);
 
   readonly selectedExcel = signal<File | null>(null);
   readonly selectedPdf = signal<File | null>(null);
@@ -390,8 +664,16 @@ export class ProfileComponent implements OnInit {
       if (user.store_pickup_reward_pct != null) {
         this.pickupRewardPct.set(Number(user.store_pickup_reward_pct));
       }
+      if (user.store_supplier_name) {
+        this.supplierName.set(user.store_supplier_name);
+      }
+      if (user.store_supplier_email) {
+        this.supplierEmail.set(user.store_supplier_email);
+      }
       if (user.role === 'store_owner') {
         this.loadInventory();
+        this.loadPurchaseOrders();
+        this.loadSuppliers();
       }
     }
   }
@@ -417,19 +699,136 @@ export class ProfileComponent implements OnInit {
     this.savingStore.set(true);
     this.storeSuccess.set(null);
     this.storeError.set(null);
-    this.api.updateStoreSettings(this.pickupRewardPct()).subscribe({
-      next: (store) => {
-        this.savingStore.set(false);
-        this.pickupRewardPct.set(Number(store.pickup_reward_pct));
-        const cur = this.auth.currentUser();
-        if (cur) {
-          this.auth.currentUser.set({ ...cur, store_pickup_reward_pct: store.pickup_reward_pct });
-        }
-        this.storeSuccess.set(`Pickup wallet reward updated to ${store.pickup_reward_pct}%.`);
+    this.api
+      .updateStoreSettings(this.pickupRewardPct(), this.supplierName(), this.supplierEmail())
+      .subscribe({
+        next: (store) => {
+          this.savingStore.set(false);
+          this.pickupRewardPct.set(Number(store.pickup_reward_pct));
+          const cur = this.auth.currentUser();
+          if (cur) {
+            this.auth.currentUser.set({
+              ...cur,
+              store_pickup_reward_pct: store.pickup_reward_pct,
+              store_supplier_name: store.supplier_name,
+              store_supplier_email: store.supplier_email,
+            });
+          }
+          this.storeSuccess.set(`Store reward (${store.pickup_reward_pct}%) & supplier settings saved.`);
+        },
+        error: (err) => {
+          this.savingStore.set(false);
+          this.storeError.set(err?.error?.error?.message || 'Unable to update store settings.');
+        },
+      });
+  }
+
+  loadPurchaseOrders(): void {
+    this.api.getSupplierPurchaseOrders().subscribe({
+      next: (list) => this.purchaseOrders.set(list),
+    });
+  }
+
+  loadSuppliers(): void {
+    this.api.getStoreSuppliers().subscribe({
+      next: (list) => this.suppliers.set(list),
+    });
+  }
+
+  addSupplier(): void {
+    this.supplierError.set(null);
+    this.supplierToast.set(null);
+    this.api
+      .createStoreSupplier({
+        supplier_name: this.newSupName(),
+        email: this.newSupEmail(),
+        contact_number: this.newSupPhone(),
+      })
+      .subscribe({
+        next: (sup) => {
+          this.newSupName.set('');
+          this.newSupEmail.set('');
+          this.newSupPhone.set('');
+          this.supplierToast.set(`Supplier "${sup.supplier_name}" added with baseline rate chart.`);
+          this.loadSuppliers();
+        },
+        error: (err) => {
+          this.supplierError.set(err?.error?.error?.message || 'Unable to add supplier.');
+        },
+      });
+  }
+
+  downloadRateChartTemplate(): void {
+    this.api.downloadRateChartTemplate().subscribe((blob) => {
+      this.triggerDownload(blob, 'supplier_rate_chart_template.xlsx');
+    });
+  }
+
+  onRateChartSelected(supplierId: number, event: Event): void {
+    const file = (event.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    this.supplierError.set(null);
+    this.supplierToast.set(null);
+    this.api.uploadSupplierRateChart(supplierId, file).subscribe({
+      next: (res: SupplierRateUploadResult) => {
+        this.supplierToast.set(
+          `Rate chart updated for ${res.supplier_name}: +${res.price_increased} increased, ${res.price_decreased} decreased, ${res.newly_added} new, ${res.discontinued} discontinued.`
+        );
+        this.loadSuppliers();
       },
       error: (err) => {
-        this.savingStore.set(false);
-        this.storeError.set(err?.error?.error?.message || 'Unable to update store reward setting.');
+        this.supplierError.set(err?.error?.error?.message || 'Failed to upload supplier rate chart.');
+      },
+    });
+  }
+
+  syncSupplierEmails(): void {
+    this.supplierError.set(null);
+    this.supplierToast.set(null);
+    this.api.syncSupplierEmails().subscribe({
+      next: (res) => {
+        this.supplierToast.set(
+          res.message || `Synced ${res.synced_suppliers ?? 0} supplier rate-chart email(s).`
+        );
+        this.loadSuppliers();
+      },
+      error: (err) => {
+        this.supplierError.set(err?.error?.error?.message || 'Failed to sync supplier emails.');
+      },
+    });
+  }
+
+  onToggleDailyItem(item: StoreInventoryItem, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.dailyToast.set(null);
+    this.api.toggleDailyItem(item.product_id, checked).subscribe({
+      next: (res) => {
+        if (res.auto_reorder_triggered && res.purchase_order) {
+          this.dailyToast.set(
+            `Auto-reorder triggered! Invoice ${res.purchase_order.invoice_reference} emailed to ${res.purchase_order.supplier_email}.`
+          );
+          this.loadPurchaseOrders();
+        }
+        this.loadInventory();
+      },
+    });
+  }
+
+  advancePo(po: SupplierPurchaseOrder, stage: 'confirmed' | 'received' | 'paid'): void {
+    this.poError.set(null);
+    this.api.advancePurchaseOrderStage(po.purchase_order_id, stage).subscribe({
+      next: (updated) => {
+        this.purchaseOrders.set(
+          this.purchaseOrders().map((p) =>
+            p.purchase_order_id === updated.purchase_order_id ? updated : p
+          )
+        );
+        if (stage === 'received') {
+          this.loadInventory();
+        }
+      },
+      error: (err) => {
+        this.poError.set(err?.error?.error?.message || 'Unable to update purchase order stage.');
       },
     });
   }

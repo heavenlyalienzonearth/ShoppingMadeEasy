@@ -64,6 +64,8 @@ def _validate_timezone(tz: str | None, default_tz: str) -> str:
 def to_user_response(user: User, settings: Settings) -> UserResponse:
     store_name = user.managed_store.StoreName if user.managed_store else None
     store_pickup_pct = user.managed_store.PickupRewardPct if user.managed_store else None
+    store_supplier_name = user.managed_store.SupplierName if user.managed_store else None
+    store_supplier_email = user.managed_store.SupplierEmail if user.managed_store else None
     return UserResponse(
         user_id=user.UserId,
         full_name=user.FullName,
@@ -72,6 +74,8 @@ def to_user_response(user: User, settings: Settings) -> UserResponse:
         store_id=user.StoreId,
         store_name=store_name,
         store_pickup_reward_pct=store_pickup_pct,
+        store_supplier_name=store_supplier_name,
+        store_supplier_email=store_supplier_email,
         wallet_balance=user.WalletBalance,
         timezone=user.Timezone or settings.APP_TIMEZONE,
         is_active=user.IsActive,

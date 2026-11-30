@@ -5,6 +5,9 @@ from fastapi.testclient import TestClient
 from fpdf import FPDF
 import openpyxl
 
+from app.services.email_service import EmailService
+from tests.test_auth import register_and_login
+
 
 def _login_owner(client: TestClient) -> dict[str, str]:
     res = client.post(
@@ -108,3 +111,96 @@ def test_pdf_invoice_upload_refills_and_creates_seasonal(client: TestClient) -> 
     assert avocado["available_quantity"] == 12
     assert strawberry["available_quantity"] == 18
     assert strawberry["is_seasonal"] is True
+
+
+def test_daily_item_auto_reorder_email_and_po_lifecycle(client: TestClient) -> None:
+    EmailService.test_outbox.clear()
+    owner_login = client.post(
+        "/api/v1/auth/login",
+        json={"email": "owner.indiranagar@freshcart.example.com", "password": "StoreOwner1234!"},
+    )
+    assert owner_login.status_code == 200
+    owner_headers = {"Authorization": f"Bearer {owner_login.json()['access_token']}"}
+    store_id = owner_login.json()["user"]["store_id"]
+
+    # 1. Configure supplier email
+    cfg = client.put(
+        "/api/v1/store-owner/settings",
+        headers=owner_headers,
+        json={
+            "pickup_reward_pct": "1.00",
+            "supplier_name": "FreshSupply Co",
+            "supplier_email": "orders@freshsupply.example.com",
+        },
+    )
+    assert cfg.status_code == 200
+
+    # 2. Mark Organic Baby Spinach as Daily Item
+    inv_before = client.get("/api/v1/store-owner/inventory", headers=owner_headers).json()
+    spinach = next(i for i in inv_before["available_products"] if i["product_name"] == "Organic Baby Spinach")
+    tog = client.patch(
+        f"/api/v1/store-owner/inventory/{spinach['product_id']}/daily-item",
+        headers=owner_headers,
+        json={"is_daily_item": True},
+    )
+    assert tog.status_code == 200
+
+    # 3. Customer orders enough to drop stock below threshold (10)
+    cust_token = register_and_login(client, email="autopo@example.com", full_name="Auto PO Buyer")
+    cust_headers = {"Authorization": f"Bearer {cust_token}"}
+    qty_to_drop_below_10 = max(1, spinach["available_quantity"] - 5)
+    order_res = client.post(
+        "/api/v1/orders",
+        headers=cust_headers,
+        json={
+            "store_id": store_id,
+            "items": [{"product_id": spinach["product_id"], "quantity": qty_to_drop_below_10}],
+        },
+    )
+    assert order_res.status_code == 201, order_res.text
+
+    # 4. Verify auto-PO created and PDF invoice emailed
+    pos = client.get("/api/v1/store-owner/purchase-orders", headers=owner_headers).json()
+    assert len(pos) == 1
+    po = pos[0]
+    assert po["status"] == "email_sent"
+    assert po["email_sent_at_utc"] is not None
+    assert po["supplier_email"] == "orders@freshsupply.example.com"
+    assert len(EmailService.test_outbox) == 1
+    sent_email = EmailService.test_outbox[0]
+    assert sent_email.to_address == "orders@freshsupply.example.com"
+    assert sent_email.attachment_name == f"{po['invoice_reference']}.pdf"
+    assert sent_email.attachment_size > 0
+
+    # 5. Store owner marks Confirmed -> Received (refills stock) -> Paid
+    c_res = client.post(
+        f"/api/v1/store-owner/purchase-orders/{po['purchase_order_id']}/stage",
+        headers=owner_headers,
+        json={"stage": "confirmed"},
+    )
+    assert c_res.status_code == 200
+    assert c_res.json()["status"] == "confirmed"
+    assert c_res.json()["confirmed_at_utc"] is not None
+
+    r_res = client.post(
+        f"/api/v1/store-owner/purchase-orders/{po['purchase_order_id']}/stage",
+        headers=owner_headers,
+        json={"stage": "received"},
+    )
+    assert r_res.status_code == 200
+    assert r_res.json()["status"] == "received"
+    assert r_res.json()["received_at_utc"] is not None
+
+    # Stock was automatically refilled by default_restock_quantity (25)
+    inv_after = client.get("/api/v1/store-owner/inventory", headers=owner_headers).json()
+    spinach_after = next(i for i in inv_after["available_products"] if i["product_name"] == "Organic Baby Spinach")
+    assert spinach_after["available_quantity"] == (spinach["available_quantity"] - qty_to_drop_below_10) + 25
+
+    p_res = client.post(
+        f"/api/v1/store-owner/purchase-orders/{po['purchase_order_id']}/stage",
+        headers=owner_headers,
+        json={"stage": "paid"},
+    )
+    assert p_res.status_code == 200
+    assert p_res.json()["status"] == "paid"
+    assert p_res.json()["payment_sent_at_utc"] is not None

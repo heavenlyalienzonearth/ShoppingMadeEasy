@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import Settings
 from app.core.exceptions import AppError, ForbiddenError, NotFoundError
 from app.models import Order, OrderItem, Product, Store, StoreInventory, User, WalletTransaction
+from app.services import inventory_admin_service
 from app.schemas.order import (
     OrderCreateRequest,
     OrderItemInput,
@@ -175,6 +176,8 @@ def _build_validated_items(
                 f"(available: {inv.AvailableQuantity}, requested: {qty}).",
                 code="INSUFFICIENT_STOCK",
             )
+        if require_stock:
+            inv.AvailableQuantity = max(0, inv.AvailableQuantity - qty)
 
         unit_price = _quantize(inv.UnitPrice)
         line_total = _quantize(unit_price * qty)
@@ -312,6 +315,9 @@ def create_order(
         db.rollback()
         raise
 
+    # Trigger automated supplier reorder if any Daily Item dropped below threshold
+    inventory_admin_service.check_and_trigger_auto_reorder(db, store.StoreId, settings)
+
     return get_order_detail(db, order.OrderId, user)
 
 
@@ -366,6 +372,9 @@ def update_order(
     except Exception:
         db.rollback()
         raise
+
+    # Trigger automated supplier reorder if any Daily Item dropped below threshold
+    inventory_admin_service.check_and_trigger_auto_reorder(db, store.StoreId, settings)
 
     return get_order_detail(db, order.OrderId, user)
 

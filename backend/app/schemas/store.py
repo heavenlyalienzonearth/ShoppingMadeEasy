@@ -15,6 +15,8 @@ class StoreResponse(BaseModel):
     latitude: Decimal | None
     longitude: Decimal | None
     pickup_reward_pct: Decimal = Decimal("1.00")
+    supplier_name: str = "GreenBasket Wholesale Supplier"
+    supplier_email: str | None = None
     is_active: bool
 
 
@@ -50,6 +52,7 @@ class StoreInventoryItemResponse(BaseModel):
     unit_price: Decimal
     is_available: bool
     is_seasonal: bool = False
+    is_daily_item: bool = False
     currency_code: str
 
 

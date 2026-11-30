@@ -83,6 +83,15 @@ class Settings(BaseSettings):
     EMAIL_FROM_ADDRESS: str = "no-reply@example.com"
     EMAIL_USE_TLS: bool = True
 
+    # Supplier Rate-Chart Email Automation (IMAP)
+    IMAP_ENABLED: bool = False
+    IMAP_HOST: str = ""
+    IMAP_PORT: int = Field(default=993, ge=1, le=65535)
+    IMAP_USERNAME: str = ""
+    IMAP_PASSWORD: str = ""
+    IMAP_USE_SSL: bool = True
+    SUPPLIER_RATE_UPDATE_INTERVAL_DAYS: int = Field(default=30, ge=1, le=365)
+
     # Store & nearby availability
     NEARBY_STORE_SEARCH_ENABLED: bool = True
     NEARBY_STORE_SEARCH_RADIUS_KM: float = Field(default=2.0, gt=0.0, le=500.0)

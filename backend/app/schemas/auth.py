@@ -43,6 +43,8 @@ class UserResponse(BaseModel):
     store_id: int | None = None
     store_name: str | None = None
     store_pickup_reward_pct: Decimal | None = None
+    store_supplier_name: str | None = None
+    store_supplier_email: str | None = None
     wallet_balance: Decimal = Decimal("0.00")
     timezone: str
     is_active: bool

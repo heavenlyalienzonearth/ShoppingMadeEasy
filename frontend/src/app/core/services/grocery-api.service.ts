@@ -16,6 +16,9 @@ import {
   Store,
   StoreInventoryItem,
   StoreOwnerInventorySummary,
+  SupplierPurchaseOrder,
+  SupplierRateUploadResult,
+  SupplierRecord,
 } from '../models/api.models';
 
 @Injectable({ providedIn: 'root' })
@@ -117,10 +120,40 @@ export class GroceryApiService {
     return this.http.patch<Order>(`${this.base}/store-owner/orders/${orderId}/status`, { status });
   }
 
-  updateStoreSettings(pickupRewardPct: number): Observable<Store> {
+  updateStoreSettings(
+    pickupRewardPct: number,
+    supplierName?: string,
+    supplierEmail?: string | null
+  ): Observable<Store> {
     return this.http.put<Store>(`${this.base}/store-owner/settings`, {
       pickup_reward_pct: pickupRewardPct,
+      supplier_name: supplierName || null,
+      supplier_email: supplierEmail || null,
     });
+  }
+
+  toggleDailyItem(
+    productId: number,
+    isDailyItem: boolean
+  ): Observable<{ auto_reorder_triggered: boolean; purchase_order: SupplierPurchaseOrder | null }> {
+    return this.http.patch<{ auto_reorder_triggered: boolean; purchase_order: SupplierPurchaseOrder | null }>(
+      `${this.base}/store-owner/inventory/${productId}/daily-item`,
+      { is_daily_item: isDailyItem }
+    );
+  }
+
+  getSupplierPurchaseOrders(): Observable<SupplierPurchaseOrder[]> {
+    return this.http.get<SupplierPurchaseOrder[]>(`${this.base}/store-owner/purchase-orders`);
+  }
+
+  advancePurchaseOrderStage(
+    purchaseOrderId: number,
+    stage: 'confirmed' | 'received' | 'paid'
+  ): Observable<SupplierPurchaseOrder> {
+    return this.http.post<SupplierPurchaseOrder>(
+      `${this.base}/store-owner/purchase-orders/${purchaseOrderId}/stage`,
+      { stage }
+    );
   }
 
   verifyGreenTravel(orderId: number, approved: boolean): Observable<Order> {
@@ -162,5 +195,50 @@ export class GroceryApiService {
     const form = new FormData();
     form.append('file', file);
     return this.http.post<InventoryUploadResult>(`${this.base}/store-owner/inventory/upload-pdf`, form);
+  }
+
+  getStoreSuppliers(): Observable<SupplierRecord[]> {
+    return this.http.get<SupplierRecord[]>(`${this.base}/store-owner/suppliers`);
+  }
+
+  createStoreSupplier(payload: {
+    supplier_name: string;
+    email: string;
+    contact_number: string;
+  }): Observable<SupplierRecord> {
+    return this.http.post<SupplierRecord>(`${this.base}/store-owner/suppliers`, payload);
+  }
+
+  downloadRateChartTemplate(): Observable<Blob> {
+    return this.http.get(`${this.base}/store-owner/suppliers/rate-chart-template`, {
+      responseType: 'blob',
+    });
+  }
+
+  uploadSupplierRateChart(supplierId: number, file: File): Observable<SupplierRateUploadResult> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<SupplierRateUploadResult>(
+      `${this.base}/store-owner/suppliers/${supplierId}/upload-rate-chart`,
+      form
+    );
+  }
+
+  setSupplierPromiseDate(
+    supplierId: number,
+    promisedDateUtc: string,
+    comment: string
+  ): Observable<SupplierRecord> {
+    return this.http.post<SupplierRecord>(
+      `${this.base}/store-owner/suppliers/${supplierId}/promise-date`,
+      { promised_date_utc: promisedDateUtc, comment }
+    );
+  }
+
+  syncSupplierEmails(): Observable<{ imap_enabled: boolean; synced_suppliers?: number; message?: string }> {
+    return this.http.post<{ imap_enabled: boolean; synced_suppliers?: number; message?: string }>(
+      `${this.base}/store-owner/suppliers/sync-emails`,
+      {}
+    );
   }
 }

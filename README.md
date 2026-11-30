@@ -80,6 +80,14 @@ In the Store Owner **Profile & Settings** (`/profile`):
 - **Available Products & Low-Stock Alerts**: Lists all store products and highlights items below `INVENTORY_LOW_STOCK_THRESHOLD` (default `< 10`) with editable reorder quantities (`INVENTORY_DEFAULT_RESTOCK_QTY=25`).
 - **Supplier Restock Invoice PDF**: Generates a downloadable PDF purchase invoice (`POST /api/v1/store-owner/supplier-invoice`) for low-stock items.
 - **Excel (`.xlsx`) & Paid Invoice (`.pdf`) Uploads**: Refills existing product stock and inserts new/seasonal products (`IsSeasonal`) into the database (`POST /api/v1/store-owner/inventory/upload-excel`, `POST /api/v1/store-owner/inventory/upload-pdf`, and sample template `GET /api/v1/store-owner/inventory/excel-template`).
+- **Automated Daily-Item Reordering & Supplier PO Lifecycle**:
+  - Store owners configure their **Supplier Name** & **Supplier Email** (`PUT /api/v1/store-owner/settings`) and mark fast-moving items as **Daily Item** (`PATCH /api/v1/store-owner/inventory/{product_id}/daily-item`).
+  - Whenever a Daily Item's stock drops below `INVENTORY_LOW_STOCK_THRESHOLD` (`< 10`), the system automatically generates a `SupplierPurchaseOrder` (`AUTO-SUP-...`), attaches the generated PDF invoice, and emails it to the supplier with Invoice ID and Email Date.
+  - Store owners track and advance each PO through **Mark Confirmed** (after supplier call), **Mark Received** (automatically refills store stock), and **Mark Payment Sent**, saving UTC timestamps (`EmailSentAtUtc`, `ConfirmedAtUtc`, `ReceivedAtUtc`, `PaymentSentAtUtc`) for audit/evaluation (`POST /api/v1/store-owner/purchase-orders/{id}/stage`).
+- **Multiple Suppliers & Monthly Rate-Chart Email Automation**:
+  - Store owners can register multiple suppliers with email and contact number (`GET/POST /api/v1/store-owner/suppliers`), each maintaining a per-product rate chart (`SupplierProductRates`).
+  - Monthly rate-chart Excel attachments (synced via IMAP `POST /api/v1/store-owner/suppliers/sync-emails` or uploaded directly via `POST /api/v1/store-owner/suppliers/{id}/upload-rate-chart`) automatically track price increases, price decreases, newly added products, and discontinued items.
+  - If a supplier misses their monthly update (`SUPPLIER_RATE_UPDATE_INTERVAL_DAYS=30`), an **Overdue Supplier Alert** appears on `/store-dashboard`; the store owner can clear it by recording call comments and a promised email date (`POST /api/v1/store-owner/suppliers/{id}/promise-date`), which overrides the previous due date.
 
 ## Customer Dashboard Price Comparison
 

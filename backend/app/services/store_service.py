@@ -67,6 +67,8 @@ def list_stores(db: Session, search: str | None = None, city: str | None = None)
             latitude=s.Latitude,
             longitude=s.Longitude,
             pickup_reward_pct=s.PickupRewardPct,
+            supplier_name=s.SupplierName,
+            supplier_email=s.SupplierEmail,
             is_active=s.IsActive,
         )
         for s in stores
@@ -88,6 +90,8 @@ def get_store(db: Session, store_id: int) -> StoreResponse:
         latitude=s.Latitude,
         longitude=s.Longitude,
         pickup_reward_pct=s.PickupRewardPct,
+        supplier_name=s.SupplierName,
+        supplier_email=s.SupplierEmail,
         is_active=s.IsActive,
     )
 
@@ -177,6 +181,7 @@ def get_store_inventory(
             unit_price=inv.UnitPrice,
             is_available=inv.AvailableQuantity >= min_qty,
             is_seasonal=inv.product.IsSeasonal,
+            is_daily_item=inv.IsDailyItem,
             currency_code=settings.ORDER_CURRENCY,
         )
         for inv in rows

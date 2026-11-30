@@ -26,6 +26,8 @@ export interface User {
   store_id: number | null;
   store_name?: string | null;
   store_pickup_reward_pct?: number | null;
+  store_supplier_name?: string | null;
+  store_supplier_email?: string | null;
   wallet_balance: number;
   timezone: string;
   is_active: boolean;
@@ -50,6 +52,8 @@ export interface Store {
   latitude: number | null;
   longitude: number | null;
   pickup_reward_pct: number;
+  supplier_name?: string;
+  supplier_email?: string | null;
   is_active: boolean;
 }
 
@@ -73,7 +77,72 @@ export interface StoreInventoryItem {
   unit_price: number;
   is_available: boolean;
   is_seasonal?: boolean;
+  is_daily_item?: boolean;
   currency_code: string;
+}
+
+export interface SupplierPurchaseOrder {
+  purchase_order_id: number;
+  invoice_reference: string;
+  store_id: number;
+  supplier_name: string;
+  supplier_email: string;
+  status: 'email_sent' | 'confirmed' | 'received' | 'paid';
+  currency_code: string;
+  total_amount: number;
+  is_auto_generated: boolean;
+  email_sent_at_utc: string | null;
+  confirmed_at_utc: string | null;
+  received_at_utc: string | null;
+  payment_sent_at_utc: string | null;
+  created_at_utc: string;
+  items: {
+    product_id: number;
+    product_name: string;
+    unit_of_measure: string;
+    order_quantity: number;
+    unit_price: number;
+    line_total: number;
+  }[];
+}
+
+export interface SupplierProductRateItem {
+  supplier_rate_id: number;
+  product_id: number;
+  product_name: string;
+  unit_of_measure: string;
+  supplier_unit_price: number;
+  previous_unit_price: number | null;
+  price_change_pct: number | null;
+  is_available: boolean;
+  last_updated_at_utc: string;
+}
+
+export interface SupplierRecord {
+  supplier_id: number;
+  store_id: number;
+  supplier_name: string;
+  email: string;
+  contact_number: string;
+  last_rate_chart_uploaded_at_utc: string | null;
+  promised_next_email_date_utc: string | null;
+  owner_comment: string | null;
+  next_expected_email_at_utc: string;
+  is_overdue: boolean;
+  overdue_reason: string | null;
+  currency_code: string;
+  rate_chart: SupplierProductRateItem[];
+}
+
+export interface SupplierRateUploadResult {
+  supplier_id: number;
+  supplier_name: string;
+  uploaded_at_utc: string;
+  price_increased: number;
+  price_decreased: number;
+  unchanged: number;
+  newly_added: number;
+  discontinued: number;
 }
 
 export interface ProductSearchItem {
