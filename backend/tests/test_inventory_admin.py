@@ -135,31 +135,57 @@ def test_daily_item_auto_reorder_email_and_po_lifecycle(client: TestClient) -> N
     )
     assert cfg.status_code == 200
 
-    # 2. Mark Organic Baby Spinach as Daily Item
+    # 2. Mark A2 Farm Fresh Milk (min=10) and Malai Paneer (min=5) as Daily Items
     inv_before = client.get("/api/v1/store-owner/inventory", headers=owner_headers).json()
-    spinach = next(i for i in inv_before["available_products"] if i["product_name"] == "Organic Baby Spinach")
-    tog = client.patch(
-        f"/api/v1/store-owner/inventory/{spinach['product_id']}/daily-item",
-        headers=owner_headers,
-        json={"is_daily_item": True},
-    )
-    assert tog.status_code == 200
+    milk = next(i for i in inv_before["available_products"] if i["product_name"] == "A2 Farm Fresh Milk")
+    paneer = next(i for i in inv_before["available_products"] if i["product_name"] == "Malai Paneer")
 
-    # 3. Customer orders enough to drop stock below threshold (10)
+    assert (
+        client.patch(
+            f"/api/v1/store-owner/inventory/{milk['product_id']}/daily-item",
+            headers=owner_headers,
+            json={"is_daily_item": True, "min_stock_threshold": 10},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.patch(
+            f"/api/v1/store-owner/inventory/{paneer['product_id']}/daily-item",
+            headers=owner_headers,
+            json={"is_daily_item": True, "min_stock_threshold": 5},
+        ).status_code
+        == 200
+    )
+
+    # 3. Customer orders enough Milk (< 10) and Paneer (< 5) -> queued for 5 PM, NOT sent immediately
     cust_token = register_and_login(client, email="autopo@example.com", full_name="Auto PO Buyer")
     cust_headers = {"Authorization": f"Bearer {cust_token}"}
-    qty_to_drop_below_10 = max(1, spinach["available_quantity"] - 5)
+    qty_milk = max(1, milk["available_quantity"] - 7)
+    qty_paneer = max(1, paneer["available_quantity"] - 3)
     order_res = client.post(
         "/api/v1/orders",
         headers=cust_headers,
         json={
             "store_id": store_id,
-            "items": [{"product_id": spinach["product_id"], "quantity": qty_to_drop_below_10}],
+            "items": [
+                {"product_id": milk["product_id"], "quantity": qty_milk},
+                {"product_id": paneer["product_id"], "quantity": qty_paneer},
+            ],
         },
     )
     assert order_res.status_code == 201, order_res.text
 
-    # 4. Verify auto-PO created and PDF invoice emailed
+    # No immediate email sent; both appear in 5 PM sending queue
+    assert len(EmailService.test_outbox) == 0
+    queue = client.get("/api/v1/store-owner/daily-reorder-queue", headers=owner_headers).json()
+    assert queue["schedule_time"] == "17:00"
+    assert queue["queued_count"] == 2
+
+    # 4. Trigger 5 PM batch -> creates PO and emails PDF invoice
+    send_res = client.post("/api/v1/store-owner/daily-reorder-queue/send-now", headers=owner_headers)
+    assert send_res.status_code == 200
+    assert send_res.json()["sent"] is True
+
     pos = client.get("/api/v1/store-owner/purchase-orders", headers=owner_headers).json()
     assert len(pos) == 1
     po = pos[0]
@@ -193,8 +219,8 @@ def test_daily_item_auto_reorder_email_and_po_lifecycle(client: TestClient) -> N
 
     # Stock was automatically refilled by default_restock_quantity (25)
     inv_after = client.get("/api/v1/store-owner/inventory", headers=owner_headers).json()
-    spinach_after = next(i for i in inv_after["available_products"] if i["product_name"] == "Organic Baby Spinach")
-    assert spinach_after["available_quantity"] == (spinach["available_quantity"] - qty_to_drop_below_10) + 25
+    milk_after = next(i for i in inv_after["available_products"] if i["product_name"] == "A2 Farm Fresh Milk")
+    assert milk_after["available_quantity"] == (milk["available_quantity"] - qty_milk) + 25
 
     p_res = client.post(
         f"/api/v1/store-owner/purchase-orders/{po['purchase_order_id']}/stage",

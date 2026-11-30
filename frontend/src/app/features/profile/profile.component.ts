@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
+  DailyReorderQueueResponse,
   InventoryUploadResult,
   StoreInventoryItem,
   StoreOwnerInventorySummary,
@@ -303,7 +304,8 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                     <th>Unit</th>
                     <th>Price</th>
                     <th>Available Qty</th>
-                    <th>Daily Item (Auto-Reorder)</th>
+                    <th>Daily Item</th>
+                    <th>Min Limit</th>
                     <th>Tags</th>
                   </tr>
                 </thead>
@@ -326,10 +328,21 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                         </label>
                       </td>
                       <td>
+                        <input
+                          type="number"
+                          min="1"
+                          max="10000"
+                          class="form-control qty-input"
+                          [ngModel]="p.min_stock_threshold ?? 10"
+                          (change)="onMinThresholdChange(p, $event)"
+                          [attr.aria-label]="'Minimum stock limit for ' + p.product_name"
+                        />
+                      </td>
+                      <td>
                         @if (p.is_seasonal) {
                           <span class="tag-seasonal">Seasonal</span>
                         }
-                        @if (p.available_quantity < inv.low_stock_threshold) {
+                        @if (p.available_quantity < (p.is_daily_item ? (p.min_stock_threshold ?? 10) : inv.low_stock_threshold)) {
                           <span class="low-pill">Low Stock</span>
                         } @else {
                           <span class="ok-pill">In Stock</span>
@@ -340,6 +353,57 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                 </tbody>
               </table>
             </div>
+          </section>
+        }
+
+        @if (dailyQueue(); as dq) {
+          <section class="card queue-card">
+            <div class="section-head">
+              <div>
+                <h2>⏰ 5:00 PM Daily Reorder Sending Queue ({{ dq.queued_count }})</h2>
+                <p class="sub">
+                  Daily Items below their per-product minimum limit wait here and are automatically batched,
+                  converted to a PDF invoice, and emailed to your supplier at
+                  <strong>{{ dq.schedule_time }} ({{ dq.timezone }})</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                [disabled]="dq.queued_count === 0 || sendingQueue()"
+                (click)="sendDailyQueueNow()"
+              >
+                {{ sendingQueue() ? 'Sending...' : '✉ Send Scheduled Batch Now' }}
+              </button>
+            </div>
+            @if (dq.items.length === 0) {
+              <p class="sub">No Daily Items are currently below their minimum limit.</p>
+            } @else {
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Product</th>
+                      <th>Available Qty</th>
+                      <th>Min Limit</th>
+                      <th>Auto-Order Qty</th>
+                      <th>Unit Price</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (q of dq.items; track q.product_id) {
+                      <tr>
+                        <td><strong>{{ q.product_name }}</strong> ({{ q.unit_of_measure }})</td>
+                        <td><span class="low-pill">{{ q.available_quantity }}</span></td>
+                        <td>{{ q.min_stock_threshold }}</td>
+                        <td><strong>{{ q.reorder_quantity }}</strong></td>
+                        <td>{{ q.currency_code }} {{ q.unit_price | number:'1.2-2' }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
           </section>
         }
 
@@ -582,6 +646,7 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
     .badge-confirmed { background: #e3f2fd; color: #0d47a1; }
     .badge-received { background: var(--accent-soft); color: #9a4d09; }
     .badge-paid { background: var(--primary-soft); color: var(--primary); }
+    .queue-card { border-left: 5px solid var(--accent); }
     .sup-top-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
     .add-supplier-row {
       display: grid;
@@ -633,6 +698,8 @@ export class ProfileComponent implements OnInit {
   readonly purchaseOrders = signal<SupplierPurchaseOrder[]>([]);
   readonly poError = signal<string | null>(null);
   readonly dailyToast = signal<string | null>(null);
+  readonly dailyQueue = signal<DailyReorderQueueResponse | null>(null);
+  readonly sendingQueue = signal(false);
 
   readonly suppliers = signal<SupplierRecord[]>([]);
   readonly expandedSupplierId = signal<number | null>(null);
@@ -674,6 +741,7 @@ export class ProfileComponent implements OnInit {
         this.loadInventory();
         this.loadPurchaseOrders();
         this.loadSuppliers();
+        this.loadDailyQueue();
       }
     }
   }
@@ -726,6 +794,32 @@ export class ProfileComponent implements OnInit {
   loadPurchaseOrders(): void {
     this.api.getSupplierPurchaseOrders().subscribe({
       next: (list) => this.purchaseOrders.set(list),
+    });
+  }
+
+  loadDailyQueue(): void {
+    this.api.getDailyReorderQueue().subscribe({
+      next: (q) => this.dailyQueue.set(q),
+    });
+  }
+
+  sendDailyQueueNow(): void {
+    this.sendingQueue.set(true);
+    this.dailyToast.set(null);
+    this.api.sendDailyReorderNow().subscribe({
+      next: (res) => {
+        this.sendingQueue.set(false);
+        if (res.sent && res.purchase_order) {
+          this.dailyToast.set(
+            `Scheduled batch sent! Invoice ${res.purchase_order.invoice_reference} emailed to ${res.purchase_order.supplier_email}.`
+          );
+          this.loadPurchaseOrders();
+          this.loadDailyQueue();
+        }
+      },
+      error: () => {
+        this.sendingQueue.set(false);
+      },
     });
   }
 
@@ -801,15 +895,27 @@ export class ProfileComponent implements OnInit {
   onToggleDailyItem(item: StoreInventoryItem, event: Event): void {
     const checked = (event.target as HTMLInputElement).checked;
     this.dailyToast.set(null);
-    this.api.toggleDailyItem(item.product_id, checked).subscribe({
+    this.api.toggleDailyItem(item.product_id, checked, item.min_stock_threshold).subscribe({
       next: (res) => {
-        if (res.auto_reorder_triggered && res.purchase_order) {
+        if (res.queued_for_5pm) {
           this.dailyToast.set(
-            `Auto-reorder triggered! Invoice ${res.purchase_order.invoice_reference} emailed to ${res.purchase_order.supplier_email}.`
+            `${item.product_name} is below its minimum limit (${res.min_stock_threshold}) and added to the 5:00 PM sending queue.`
           );
-          this.loadPurchaseOrders();
         }
         this.loadInventory();
+        this.loadDailyQueue();
+      },
+    });
+  }
+
+  onMinThresholdChange(item: StoreInventoryItem, event: Event): void {
+    const val = Math.max(1, Number((event.target as HTMLInputElement).value) || 10);
+    this.dailyToast.set(null);
+    this.api.toggleDailyItem(item.product_id, !!item.is_daily_item, val).subscribe({
+      next: (res) => {
+        this.dailyToast.set(`Minimum stock limit for ${item.product_name} updated to ${res.min_stock_threshold}.`);
+        this.loadInventory();
+        this.loadDailyQueue();
       },
     });
   }

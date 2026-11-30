@@ -56,6 +56,7 @@ class StoreInventory(Base):
     AvailableQuantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     UnitPrice: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     IsDailyItem: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    MinStockThreshold: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     LastUpdatedAtUtc: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )

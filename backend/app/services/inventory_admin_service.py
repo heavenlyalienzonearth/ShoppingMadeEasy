@@ -468,17 +468,68 @@ def _to_po_dict(po: SupplierPurchaseOrder) -> dict:
     }
 
 
+def get_pending_daily_reorder_queue(
+    db: Session,
+    store_id: int,
+    settings: Settings,
+) -> dict:
+    """Return Daily Items currently below their per-product MinStockThreshold awaiting the 5 PM batch."""
+    daily_rows = db.scalars(
+        select(StoreInventory)
+        .options(joinedload(StoreInventory.product))
+        .where(
+            StoreInventory.StoreId == store_id,
+            StoreInventory.IsDailyItem == True,  # noqa: E712
+            StoreInventory.AvailableQuantity < StoreInventory.MinStockThreshold,
+        )
+        .order_by(StoreInventory.AvailableQuantity.asc())
+    ).all()
+
+    open_pos = db.scalars(
+        select(SupplierPurchaseOrder)
+        .options(joinedload(SupplierPurchaseOrder.items))
+        .where(
+            SupplierPurchaseOrder.StoreId == store_id,
+            SupplierPurchaseOrder.Status.in_(["email_sent", "confirmed"]),
+        )
+    ).unique().all()
+    open_product_ids = {item.ProductId for po in open_pos for item in po.items}
+
+    queued_items = [
+        {
+            "product_id": inv.ProductId,
+            "product_name": inv.product.ProductName,
+            "unit_of_measure": inv.product.UnitOfMeasure,
+            "available_quantity": inv.AvailableQuantity,
+            "min_stock_threshold": inv.MinStockThreshold,
+            "reorder_quantity": settings.INVENTORY_DEFAULT_RESTOCK_QTY,
+            "unit_price": float(inv.UnitPrice),
+            "currency_code": settings.ORDER_CURRENCY,
+        }
+        for inv in daily_rows
+        if inv.ProductId not in open_product_ids
+    ]
+
+    return {
+        "store_id": store_id,
+        "schedule_time": f"{settings.DAILY_REORDER_SCHEDULE_HOUR:02d}:{settings.DAILY_REORDER_SCHEDULE_MINUTE:02d}",
+        "timezone": settings.APP_TIMEZONE,
+        "schedule_enabled": settings.DAILY_REORDER_SCHEDULE_ENABLED,
+        "queued_count": len(queued_items),
+        "items": queued_items,
+    }
+
+
 def check_and_trigger_auto_reorder(
     db: Session,
     store_id: int,
     settings: Settings,
 ) -> dict | None:
-    """Automatically generate & email a supplier invoice PDF for Daily Items below stock threshold."""
+    """Generate & email a supplier invoice PDF for all queued Daily Items below their MinStockThreshold."""
     store = db.scalar(select(Store).where(Store.StoreId == store_id, Store.IsActive == True))  # noqa: E712
     if not store or not store.SupplierEmail:
         return None
 
-    threshold = settings.INVENTORY_LOW_STOCK_THRESHOLD
     reorder_qty = settings.INVENTORY_DEFAULT_RESTOCK_QTY
 
     low_daily_rows = db.scalars(
@@ -487,7 +538,7 @@ def check_and_trigger_auto_reorder(
         .where(
             StoreInventory.StoreId == store_id,
             StoreInventory.IsDailyItem == True,  # noqa: E712
-            StoreInventory.AvailableQuantity < threshold,
+            StoreInventory.AvailableQuantity < StoreInventory.MinStockThreshold,
         )
     ).all()
     if not low_daily_rows:
@@ -573,6 +624,7 @@ def toggle_daily_item(
     store_id: int,
     product_id: int,
     is_daily_item: bool,
+    min_stock_threshold: int | None,
     settings: Settings,
 ) -> dict:
     inv = db.scalar(
@@ -585,19 +637,32 @@ def toggle_daily_item(
         raise NotFoundError("Product not found in store inventory.", code="PRODUCT_NOT_FOUND")
 
     inv.IsDailyItem = is_daily_item
+    if min_stock_threshold is not None:
+        inv.MinStockThreshold = min_stock_threshold
     db.commit()
 
-    triggered_po = None
-    if is_daily_item:
-        triggered_po = check_and_trigger_auto_reorder(db, store_id, settings)
-
+    is_queued = (
+        inv.IsDailyItem and inv.AvailableQuantity < inv.MinStockThreshold
+    )
     return {
         "store_id": store_id,
         "product_id": product_id,
         "is_daily_item": inv.IsDailyItem,
-        "auto_reorder_triggered": triggered_po is not None,
-        "purchase_order": triggered_po,
+        "min_stock_threshold": inv.MinStockThreshold,
+        "queued_for_5pm": is_queued,
     }
+
+
+def run_scheduled_daily_reorders_for_all_stores(db: Session, settings: Settings) -> int:
+    stores = db.scalars(
+        select(Store).where(Store.IsActive == True, Store.SupplierEmail.is_not(None))  # noqa: E712
+    ).all()
+    sent_count = 0
+    for s in stores:
+        po = check_and_trigger_auto_reorder(db, s.StoreId, settings)
+        if po is not None:
+            sent_count += 1
+    return sent_count
 
 
 def list_supplier_purchase_orders(db: Session, store_id: int) -> list[dict]:

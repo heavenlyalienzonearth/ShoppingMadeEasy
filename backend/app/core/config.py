@@ -99,6 +99,9 @@ class Settings(BaseSettings):
     INVENTORY_MIN_AVAILABLE_QUANTITY: int = Field(default=1, ge=1, le=10000)
     INVENTORY_LOW_STOCK_THRESHOLD: int = Field(default=10, ge=1, le=1000)
     INVENTORY_DEFAULT_RESTOCK_QTY: int = Field(default=25, ge=1, le=10000)
+    DAILY_REORDER_SCHEDULE_ENABLED: bool = True
+    DAILY_REORDER_SCHEDULE_HOUR: int = Field(default=17, ge=0, le=23)
+    DAILY_REORDER_SCHEDULE_MINUTE: int = Field(default=0, ge=0, le=59)
     STORE_DISTANCE_UNIT: Literal["km", "m"] = "km"
     NEARBY_DEFAULT_REFERENCE_LAT: float = Field(default=12.9716, ge=-90.0, le=90.0)
     NEARBY_DEFAULT_REFERENCE_LNG: float = Field(default=77.5946, ge=-180.0, le=180.0)

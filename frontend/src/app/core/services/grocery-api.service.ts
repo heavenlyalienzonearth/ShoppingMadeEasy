@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import {
   Category,
+  DailyReorderQueueResponse,
   DashboardData,
   InventoryUploadResult,
   MonthlySpendingResponse,
@@ -134,11 +135,23 @@ export class GroceryApiService {
 
   toggleDailyItem(
     productId: number,
-    isDailyItem: boolean
-  ): Observable<{ auto_reorder_triggered: boolean; purchase_order: SupplierPurchaseOrder | null }> {
-    return this.http.patch<{ auto_reorder_triggered: boolean; purchase_order: SupplierPurchaseOrder | null }>(
+    isDailyItem: boolean,
+    minStockThreshold?: number
+  ): Observable<{ is_daily_item: boolean; min_stock_threshold: number; queued_for_5pm: boolean }> {
+    return this.http.patch<{ is_daily_item: boolean; min_stock_threshold: number; queued_for_5pm: boolean }>(
       `${this.base}/store-owner/inventory/${productId}/daily-item`,
-      { is_daily_item: isDailyItem }
+      { is_daily_item: isDailyItem, min_stock_threshold: minStockThreshold ?? null }
+    );
+  }
+
+  getDailyReorderQueue(): Observable<DailyReorderQueueResponse> {
+    return this.http.get<DailyReorderQueueResponse>(`${this.base}/store-owner/daily-reorder-queue`);
+  }
+
+  sendDailyReorderNow(): Observable<{ sent: boolean; purchase_order: SupplierPurchaseOrder | null }> {
+    return this.http.post<{ sent: boolean; purchase_order: SupplierPurchaseOrder | null }>(
+      `${this.base}/store-owner/daily-reorder-queue/send-now`,
+      {}
     );
   }
 

@@ -182,6 +182,7 @@ def get_store_inventory(
             is_available=inv.AvailableQuantity >= min_qty,
             is_seasonal=inv.product.IsSeasonal,
             is_daily_item=inv.IsDailyItem,
+            min_stock_threshold=inv.MinStockThreshold,
             currency_code=settings.ORDER_CURRENCY,
         )
         for inv in rows

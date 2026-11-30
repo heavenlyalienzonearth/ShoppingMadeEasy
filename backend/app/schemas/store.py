@@ -53,6 +53,7 @@ class StoreInventoryItemResponse(BaseModel):
     is_available: bool
     is_seasonal: bool = False
     is_daily_item: bool = False
+    min_stock_threshold: int = 10
     currency_code: str
 
 

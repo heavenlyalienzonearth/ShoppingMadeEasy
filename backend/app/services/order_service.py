@@ -315,9 +315,6 @@ def create_order(
         db.rollback()
         raise
 
-    # Trigger automated supplier reorder if any Daily Item dropped below threshold
-    inventory_admin_service.check_and_trigger_auto_reorder(db, store.StoreId, settings)
-
     return get_order_detail(db, order.OrderId, user)
 
 
@@ -372,9 +369,6 @@ def update_order(
     except Exception:
         db.rollback()
         raise
-
-    # Trigger automated supplier reorder if any Daily Item dropped below threshold
-    inventory_admin_service.check_and_trigger_auto_reorder(db, store.StoreId, settings)
 
     return get_order_detail(db, order.OrderId, user)
 

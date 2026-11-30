@@ -38,6 +38,7 @@ class StoreSettingsUpdateRequest(BaseModel):
 
 class DailyItemToggleRequest(BaseModel):
     is_daily_item: bool
+    min_stock_threshold: int | None = Field(default=None, ge=1, le=10000)
 
 
 class PurchaseOrderStageRequest(BaseModel):
@@ -255,8 +256,41 @@ def toggle_daily_item(
 ) -> dict:
     store_id = _require_store_owner(current_user)
     return inventory_admin_service.toggle_daily_item(
-        db, store_id=store_id, product_id=product_id, is_daily_item=payload.is_daily_item, settings=settings
+        db,
+        store_id=store_id,
+        product_id=product_id,
+        is_daily_item=payload.is_daily_item,
+        min_stock_threshold=payload.min_stock_threshold,
+        settings=settings,
     )
+
+
+@router.get("/store-owner/daily-reorder-queue")
+def get_daily_reorder_queue(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return inventory_admin_service.get_pending_daily_reorder_queue(
+        db, store_id=store_id, settings=settings
+    )
+
+
+@router.post("/store-owner/daily-reorder-queue/send-now")
+def trigger_daily_reorder_now(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    po = inventory_admin_service.check_and_trigger_auto_reorder(
+        db, store_id=store_id, settings=settings
+    )
+    return {
+        "sent": po is not None,
+        "purchase_order": po,
+    }
 
 
 @router.get("/store-owner/purchase-orders")

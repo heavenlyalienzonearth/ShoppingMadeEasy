@@ -78,7 +78,28 @@ export interface StoreInventoryItem {
   is_available: boolean;
   is_seasonal?: boolean;
   is_daily_item?: boolean;
+  min_stock_threshold?: number;
   currency_code: string;
+}
+
+export interface DailyReorderQueueItem {
+  product_id: number;
+  product_name: string;
+  unit_of_measure: string;
+  available_quantity: number;
+  min_stock_threshold: number;
+  reorder_quantity: number;
+  unit_price: number;
+  currency_code: string;
+}
+
+export interface DailyReorderQueueResponse {
+  store_id: number;
+  schedule_time: string;
+  timezone: string;
+  schedule_enabled: boolean;
+  queued_count: number;
+  items: DailyReorderQueueItem[];
 }
 
 export interface SupplierPurchaseOrder {
