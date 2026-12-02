@@ -138,10 +138,13 @@ interface ProductGroup {
                   @if (getSelectedVariant(group); as item) {
                     <article class="product-card" [class.out-of-stock]="!item.is_available">
                       <div class="product-meta">
-                        <span class="cat-label">{{ group.category_name }}</span>
-                        <h3>{{ group.product_type }}</h3>
+                        <div class="card-top-meta">
+                          <span class="cat-label">{{ group.category_name }}</span>
+                          <span class="variant-pill">{{ group.variants.length }} {{ group.variants.length === 1 ? 'variant' : 'variants' }}</span>
+                        </div>
+                        <h3>{{ getSelectedBrand(group) }} {{ group.product_type }}</h3>
                         @if (group.product_name !== group.product_type) {
-                          <p class="prod-subname">{{ group.product_name }}</p>
+                          <p class="prod-subname">{{ getSelectedBrand(group) }} {{ group.product_name }}</p>
                         }
 
                         <div class="variant-controls">
@@ -262,7 +265,7 @@ interface ProductGroup {
                 @for (ci of cart.items(); track ci.product_id) {
                   <li class="cart-item" [class.invalid]="!ci.is_available">
                     <div class="ci-info">
-                      <strong>{{ ci.product_name }}</strong>
+                      <strong>@if (ci.brand_name) { {{ ci.brand_name }} — }{{ ci.product_name }}</strong>
                       <span class="small-meta">
                         @if (ci.brand_name) { {{ ci.brand_name }} · }{{ ci.unit_of_measure }} · {{ activeCurrency() }} {{ ci.unit_price | number:'1.2-2' }}
                       </span>
@@ -546,6 +549,15 @@ interface ProductGroup {
     }
     .delivery-schedule label { font-size: 0.8rem; font-weight: 600; }
     .prod-subname { margin: 0 0 0.45rem; font-size: 0.78rem; color: var(--text-muted); }
+    .card-top-meta { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; margin-bottom: 0.25rem; }
+    .variant-pill {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 0.12rem 0.45rem;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      color: var(--text-muted);
+    }
     .variant-controls {
       display: grid;
       grid-template-columns: 1fr 1fr 64px;
@@ -617,7 +629,7 @@ export class NewOrderComponent implements OnInit {
         map.set(key, grp);
       }
       grp.variants.push(item);
-      const brand = item.brand_name || 'FreshCart';
+      const brand = item.brand_name || 'Standard';
       if (!grp.brands.includes(brand)) {
         grp.brands.push(brand);
       }
@@ -661,7 +673,7 @@ export class NewOrderComponent implements OnInit {
   setSelectedBrand(group: ProductGroup, brand: string): void {
     this.selectedBrands.update((cur) => ({ ...cur, [group.key]: brand }));
     const weights = group.variants
-      .filter((v) => (v.brand_name || 'FreshCart') === brand)
+      .filter((v) => (v.brand_name || 'Standard') === brand)
       .map((v) => v.unit_of_measure);
     const curWeight = this.selectedWeights()[group.key];
     if (weights.length > 0 && (!curWeight || !weights.includes(curWeight))) {
@@ -673,7 +685,7 @@ export class NewOrderComponent implements OnInit {
     const brand = this.getSelectedBrand(group);
     const weights: string[] = [];
     for (const v of group.variants) {
-      if ((v.brand_name || 'FreshCart') === brand && !weights.includes(v.unit_of_measure)) {
+      if ((v.brand_name || 'Standard') === brand && !weights.includes(v.unit_of_measure)) {
         weights.push(v.unit_of_measure);
       }
     }
@@ -704,7 +716,7 @@ export class NewOrderComponent implements OnInit {
     const weight = this.getSelectedWeight(group);
     return (
       group.variants.find(
-        (v) => (v.brand_name || 'FreshCart') === brand && v.unit_of_measure === weight
+        (v) => (v.brand_name || 'Standard') === brand && v.unit_of_measure === weight
       ) ?? group.variants[0]
     );
   }

@@ -333,8 +333,7 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                       <tr class="pro-row" [class.daily-row]="p.is_daily_item">
                         <td>
                           <div class="prod-name-cell prod-brand-indent">
-                            <strong>{{ p.brand_name || 'FreshCart' }}</strong>
-                            <span class="prod-sublabel">{{ p.product_name }}</span>
+                            <strong>{{ p.brand_name || 'Standard' }} — {{ p.product_name }}</strong>
                             @if (p.is_seasonal) {
                               <span class="tag-seasonal">Seasonal</span>
                             }
@@ -883,7 +882,7 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
       cursor: pointer;
     }
     .fpill.active { background: var(--surface); color: var(--primary); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
-    .pro-table-wrap { border: 1px solid var(--border); border-radius: var(--radius-sm); max-height: 540px; overflow: auto; }
+    .pro-table-wrap { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow-x: auto; }
     .pro-table th { position: sticky; top: 0; z-index: 2; background: #f3f6f4; font-size: 0.74rem; letter-spacing: 0.05em; }
     .pro-row { transition: background 0.12s ease; }
     .pro-row:hover { background: #f8fbf9; }

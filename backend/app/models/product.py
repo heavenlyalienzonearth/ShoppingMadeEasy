@@ -30,7 +30,7 @@ class Product(Base):
     ProductId: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ProductName: Mapped[str] = mapped_column(String(180), nullable=False, index=True)
     ProductType: Mapped[str] = mapped_column(String(120), nullable=False, default="", index=True)
-    BrandName: Mapped[str] = mapped_column(String(120), nullable=False, default="FreshCart", index=True)
+    BrandName: Mapped[str] = mapped_column(String(120), nullable=False, default="Standard", index=True)
     Description: Mapped[str | None] = mapped_column(Text, nullable=True)
     CategoryId: Mapped[int] = mapped_column(
         Integer, ForeignKey("ProductCategories.CategoryId"), nullable=False, index=True
