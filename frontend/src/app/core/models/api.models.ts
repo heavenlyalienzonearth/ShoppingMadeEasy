@@ -88,6 +88,9 @@ export interface StoreInventoryItem {
 export interface DailyReorderQueueItem {
   product_id: number;
   product_name: string;
+  product_type?: string;
+  brand_name?: string;
+  category_name?: string;
   unit_of_measure: string;
   available_quantity: number;
   min_stock_threshold: number;

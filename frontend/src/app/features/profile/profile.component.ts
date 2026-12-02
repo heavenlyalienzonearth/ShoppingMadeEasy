@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
+  DailyReorderQueueItem,
   DailyReorderQueueResponse,
   InventoryUploadResult,
   PoPaymentType,
@@ -451,26 +452,53 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
             @if (dq.items.length === 0) {
               <p class="sub">No Daily Items are currently below their minimum limit.</p>
             } @else {
-              <div class="table-wrap">
-                <table>
+              <div class="table-wrap pro-table-wrap">
+                <table class="pro-table">
                   <thead>
                     <tr>
-                      <th>Product</th>
-                      <th>Available Qty</th>
-                      <th>Min Limit</th>
-                      <th>Auto-Order Qty</th>
-                      <th>Unit Price</th>
+                      <th>Product / Brand</th>
+                      <th>Category</th>
+                      <th>Weight / Unit</th>
+                      <th class="num-col">Available Qty</th>
+                      <th class="num-col">Min Limit</th>
+                      <th class="num-col">Auto-Order Qty</th>
+                      <th class="num-col">Unit Price</th>
                     </tr>
                   </thead>
                   <tbody>
-                    @for (q of dq.items; track q.product_id) {
-                      <tr>
-                        <td><strong>{{ q.product_name }}</strong> ({{ q.unit_of_measure }})</td>
-                        <td><span class="low-pill">{{ q.available_quantity }}</span></td>
-                        <td>{{ q.min_stock_threshold }}</td>
-                        <td><strong>{{ q.reorder_quantity }}</strong></td>
-                        <td>{{ q.currency_code }} {{ q.unit_price | number:'1.2-2' }}</td>
+                    @for (grp of groupedDailyQueueItems(); track grp.product_type) {
+                      <tr class="group-header-row">
+                        <td colspan="7">
+                          <div class="group-header-cell">
+                            <span class="group-title">{{ grp.product_type }}</span>
+                            @if (grp.category_name) {
+                              <span class="cat-chip">{{ grp.category_name }}</span>
+                            }
+                            <span class="group-count">{{ grp.items.length }} {{ grp.items.length === 1 ? 'variant' : 'variants' }}</span>
+                          </div>
+                        </td>
                       </tr>
+                      @for (q of grp.items; track q.product_id) {
+                        <tr class="pro-row daily-row">
+                          <td>
+                            <div class="prod-name-cell prod-brand-indent">
+                              <strong>{{ q.brand_name || 'Standard' }} — {{ q.product_name }}</strong>
+                            </div>
+                          </td>
+                          <td>
+                            @if (q.category_name) {
+                              <span class="cat-chip">{{ q.category_name }}</span>
+                            } @else {
+                              <span class="muted">—</span>
+                            }
+                          </td>
+                          <td class="unit-cell"><strong>{{ q.unit_of_measure }}</strong></td>
+                          <td class="num-col"><span class="low-pill">{{ q.available_quantity }}</span></td>
+                          <td class="num-col">{{ q.min_stock_threshold }}</td>
+                          <td class="num-col"><strong>{{ q.reorder_quantity }}</strong></td>
+                          <td class="num-col price-cell">{{ q.currency_code }} {{ q.unit_price | number:'1.2-2' }}</td>
+                        </tr>
+                      }
                     }
                   </tbody>
                 </table>
@@ -1075,6 +1103,19 @@ export class ProfileComponent implements OnInit {
         groups.set(pType, grp);
       }
       grp.items.push(p);
+    }
+    return Array.from(groups.values());
+  });
+  readonly groupedDailyQueueItems = computed(() => {
+    const groups = new Map<string, { product_type: string; category_name: string; items: DailyReorderQueueItem[] }>();
+    for (const q of this.dailyQueue()?.items ?? []) {
+      const pType = q.product_type || q.product_name;
+      let grp = groups.get(pType);
+      if (!grp) {
+        grp = { product_type: pType, category_name: q.category_name ?? '', items: [] };
+        groups.set(pType, grp);
+      }
+      grp.items.push(q);
     }
     return Array.from(groups.values());
   });

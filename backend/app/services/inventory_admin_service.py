@@ -491,7 +491,7 @@ def get_pending_daily_reorder_queue(
     """Return Daily Items currently below their per-product MinStockThreshold awaiting the 5 PM batch."""
     daily_rows = db.scalars(
         select(StoreInventory)
-        .options(joinedload(StoreInventory.product))
+        .options(joinedload(StoreInventory.product).joinedload(Product.category))
         .where(
             StoreInventory.StoreId == store_id,
             StoreInventory.IsDailyItem == True,  # noqa: E712
@@ -514,6 +514,9 @@ def get_pending_daily_reorder_queue(
         {
             "product_id": inv.ProductId,
             "product_name": inv.product.ProductName,
+            "product_type": inv.product.ProductType or inv.product.ProductName,
+            "brand_name": inv.product.BrandName,
+            "category_name": inv.product.category.CategoryName if inv.product.category else "",
             "unit_of_measure": inv.product.UnitOfMeasure,
             "available_quantity": inv.AvailableQuantity,
             "min_stock_threshold": inv.MinStockThreshold,
