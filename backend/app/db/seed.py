@@ -112,6 +112,8 @@ SEED_PRODUCTS = [
     ("A2 Farm Fresh Milk", "Milk", "Milky Mist", "Farm fresh standardized milk", "Dairy & Eggs", "1 L", Decimal("74.00"), "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=400"),
 
     # Paneer - Multiple Brands & Weights
+    ("Malai Paneer", "Paneer", "Himalaya", "Fresh artisanal malai paneer", "Dairy & Eggs", "100 gms", Decimal("62.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
+    ("Malai Paneer", "Paneer", "MuskMilon", "Rich farm-fresh malai paneer", "Dairy & Eggs", "250 gms", Decimal("135.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
     ("Malai Paneer", "Paneer", "Amul", "Soft fresh cottage cheese block", "Dairy & Eggs", "200 g", Decimal("110.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
     ("Malai Paneer", "Paneer", "Amul", "Soft fresh cottage cheese block", "Dairy & Eggs", "500 g", Decimal("255.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
     ("Malai Paneer", "Paneer", "Nandini", "Soft fresh cottage cheese block", "Dairy & Eggs", "200 g", Decimal("95.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
