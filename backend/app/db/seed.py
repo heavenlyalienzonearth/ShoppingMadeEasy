@@ -83,11 +83,23 @@ SEED_STORES = [
 
 SEED_PRODUCTS = [
     # (ProductName, ProductType, BrandName, Description, CategoryName, UnitOfMeasure, BasePrice, ImageReference)
-    ("Organic Baby Spinach", "Spinach", "FreshCart", "Tender washed spinach leaves", "Fresh Produce", "250 g", Decimal("65.00"), "https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=400"),
-    ("Organic Baby Spinach", "Spinach", "FreshCart", "Tender washed spinach leaves", "Fresh Produce", "500 g", Decimal("120.00"), "https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=400"),
-    ("Hass Avocados", "Avocados", "FreshCart", "Ripe imported avocados", "Fresh Produce", "2 pcs", Decimal("240.00"), "https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?w=400"),
-    ("Red Roma Tomatoes", "Tomatoes", "FreshCart", "Vine-ripened cooking tomatoes", "Fresh Produce", "500 g", Decimal("28.00"), "https://images.unsplash.com/photo-1546470427-e26264be0b11?w=400"),
-    ("Red Roma Tomatoes", "Tomatoes", "FreshCart", "Vine-ripened cooking tomatoes", "Fresh Produce", "1 kg", Decimal("48.00"), "https://images.unsplash.com/photo-1546470427-e26264be0b11?w=400"),
+    # Spinach
+    ("Organic Baby Spinach", "Spinach", "GreenValley", "Tender washed spinach leaves", "Fresh Produce", "250 g", Decimal("65.00"), "https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=400"),
+    ("Organic Baby Spinach", "Spinach", "GreenValley", "Tender washed spinach leaves", "Fresh Produce", "500 g", Decimal("120.00"), "https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=400"),
+    ("Organic Baby Spinach", "Spinach", "NaturesHarvest", "Hydroponic baby spinach", "Fresh Produce", "250 g", Decimal("74.00"), "https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=400"),
+    ("Organic Baby Spinach", "Spinach", "NaturesHarvest", "Hydroponic baby spinach", "Fresh Produce", "500 g", Decimal("138.00"), "https://images.unsplash.com/photo-1576045057995-568f588f82fb?w=400"),
+
+    # Avocados
+    ("Hass Avocados", "Avocados", "Coorg Orchards", "Ripe farm-grown avocados", "Fresh Produce", "2 pcs", Decimal("240.00"), "https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?w=400"),
+    ("Hass Avocados", "Avocados", "Coorg Orchards", "Ripe farm-grown avocados", "Fresh Produce", "4 pcs", Decimal("455.00"), "https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?w=400"),
+    ("Hass Avocados", "Avocados", "Nilgiri Farms", "Handpicked creamy avocados", "Fresh Produce", "2 pcs", Decimal("265.00"), "https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?w=400"),
+
+    # Tomatoes
+    ("Red Roma Tomatoes", "Tomatoes", "Kaveri Farms", "Vine-ripened cooking tomatoes", "Fresh Produce", "500 g", Decimal("28.00"), "https://images.unsplash.com/photo-1546470427-e26264be0b11?w=400"),
+    ("Red Roma Tomatoes", "Tomatoes", "Kaveri Farms", "Vine-ripened cooking tomatoes", "Fresh Produce", "1 kg", Decimal("48.00"), "https://images.unsplash.com/photo-1546470427-e26264be0b11?w=400"),
+    ("Red Roma Tomatoes", "Tomatoes", "Kaveri Farms", "Vine-ripened cooking tomatoes", "Fresh Produce", "2 kg", Decimal("90.00"), "https://images.unsplash.com/photo-1546470427-e26264be0b11?w=400"),
+    ("Red Roma Tomatoes", "Tomatoes", "Deccan Gold", "Organic country tomatoes", "Fresh Produce", "500 g", Decimal("34.00"), "https://images.unsplash.com/photo-1546470427-e26264be0b11?w=400"),
+    ("Red Roma Tomatoes", "Tomatoes", "Deccan Gold", "Organic country tomatoes", "Fresh Produce", "1 kg", Decimal("62.00"), "https://images.unsplash.com/photo-1546470427-e26264be0b11?w=400"),
 
     # Milk - Multiple Brands & Weights
     ("A2 Farm Fresh Milk", "Milk", "Akshayakalpa", "Pasteurized whole cow milk", "Dairy & Eggs", "500 ml", Decimal("45.00"), "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=400"),
@@ -96,44 +108,86 @@ SEED_PRODUCTS = [
     ("A2 Farm Fresh Milk", "Milk", "Nandini", "Fresh toned daily milk", "Dairy & Eggs", "1 L", Decimal("54.00"), "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=400"),
     ("A2 Farm Fresh Milk", "Milk", "Amul", "Taaza homogenized milk", "Dairy & Eggs", "500 ml", Decimal("34.00"), "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=400"),
     ("A2 Farm Fresh Milk", "Milk", "Amul", "Taaza homogenized milk", "Dairy & Eggs", "1 L", Decimal("66.00"), "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=400"),
+    ("A2 Farm Fresh Milk", "Milk", "Milky Mist", "Farm fresh standardized milk", "Dairy & Eggs", "500 ml", Decimal("38.00"), "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=400"),
+    ("A2 Farm Fresh Milk", "Milk", "Milky Mist", "Farm fresh standardized milk", "Dairy & Eggs", "1 L", Decimal("74.00"), "https://images.unsplash.com/photo-1563636619-e9143da7973b?w=400"),
 
     # Paneer - Multiple Brands & Weights
     ("Malai Paneer", "Paneer", "Amul", "Soft fresh cottage cheese block", "Dairy & Eggs", "200 g", Decimal("110.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
     ("Malai Paneer", "Paneer", "Amul", "Soft fresh cottage cheese block", "Dairy & Eggs", "500 g", Decimal("255.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
     ("Malai Paneer", "Paneer", "Nandini", "Soft fresh cottage cheese block", "Dairy & Eggs", "200 g", Decimal("95.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
     ("Malai Paneer", "Paneer", "Nandini", "Soft fresh cottage cheese block", "Dairy & Eggs", "500 g", Decimal("225.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
+    ("Malai Paneer", "Paneer", "Milky Mist", "Rich creamy malai paneer", "Dairy & Eggs", "200 g", Decimal("118.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
+    ("Malai Paneer", "Paneer", "Milky Mist", "Rich creamy malai paneer", "Dairy & Eggs", "500 g", Decimal("275.00"), "https://images.unsplash.com/photo-1631452180519-c014fe946bc7?w=400"),
 
-    ("Free-Range Brown Eggs", "Eggs", "FreshCart", "Pack of farm eggs", "Dairy & Eggs", "6 pcs", Decimal("92.00"), "https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=400"),
-    ("Free-Range Brown Eggs", "Eggs", "FreshCart", "Pack of farm eggs", "Dairy & Eggs", "12 pcs", Decimal("175.00"), "https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=400"),
+    # Eggs
+    ("Free-Range Brown Eggs", "Eggs", "Suguna", "Pack of farm eggs", "Dairy & Eggs", "6 pcs", Decimal("92.00"), "https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=400"),
+    ("Free-Range Brown Eggs", "Eggs", "Suguna", "Pack of farm eggs", "Dairy & Eggs", "12 pcs", Decimal("175.00"), "https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=400"),
+    ("Free-Range Brown Eggs", "Eggs", "Keggs", "Organic free-range brown eggs", "Dairy & Eggs", "6 pcs", Decimal("108.00"), "https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=400"),
+    ("Free-Range Brown Eggs", "Eggs", "Keggs", "Organic free-range brown eggs", "Dairy & Eggs", "12 pcs", Decimal("205.00"), "https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?w=400"),
 
-    # Rice - Multiple Brands & Weights (500 g, 1 kg, 2 kg, 5 kg, 10 kg, 25 kg)
-    ("Aged Basmati Rice", "Rice", "India Gate", "Extra-long grain aromatic rice", "Grains & Staples", "500 g", Decimal("85.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "India Gate", "Extra-long grain aromatic rice", "Grains & Staples", "1 kg", Decimal("155.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "India Gate", "Extra-long grain aromatic rice", "Grains & Staples", "2 kg", Decimal("295.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "India Gate", "Extra-long grain aromatic rice", "Grains & Staples", "5 kg", Decimal("620.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "India Gate", "Extra-long grain aromatic rice", "Grains & Staples", "10 kg", Decimal("1180.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "India Gate", "Extra-long grain aromatic rice", "Grains & Staples", "25 kg", Decimal("2850.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "Daawat", "Super long-grain basmati rice", "Grains & Staples", "500 g", Decimal("80.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "Daawat", "Super long-grain basmati rice", "Grains & Staples", "1 kg", Decimal("148.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "Daawat", "Super long-grain basmati rice", "Grains & Staples", "2 kg", Decimal("285.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "Daawat", "Super long-grain basmati rice", "Grains & Staples", "5 kg", Decimal("595.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "Daawat", "Super long-grain basmati rice", "Grains & Staples", "10 kg", Decimal("1140.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
-    ("Aged Basmati Rice", "Rice", "Daawat", "Super long-grain basmati rice", "Grains & Staples", "25 kg", Decimal("2750.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    # Rice - Himalaya, Kodagu, Tamil (500 gm, 1 kg, 2 kg, 5 kg, 10 kg, 25 kg) with distinct prices
+    ("Aged Basmati Rice", "Rice", "Himalaya", "Premium Himalayan aromatic rice", "Grains & Staples", "500 gm", Decimal("92.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Himalaya", "Premium Himalayan aromatic rice", "Grains & Staples", "1 kg", Decimal("172.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Himalaya", "Premium Himalayan aromatic rice", "Grains & Staples", "2 kg", Decimal("330.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Himalaya", "Premium Himalayan aromatic rice", "Grains & Staples", "5 kg", Decimal("785.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Himalaya", "Premium Himalayan aromatic rice", "Grains & Staples", "10 kg", Decimal("1520.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Himalaya", "Premium Himalayan aromatic rice", "Grains & Staples", "25 kg", Decimal("3650.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
 
-    ("Cold-Pressed Groundnut Oil", "Groundnut Oil", "FreshCart", "Unrefined wood-pressed cooking oil", "Grains & Staples", "1 L", Decimal("340.00"), "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=400"),
+    ("Aged Basmati Rice", "Rice", "Kodagu", "Heritage Coorg specialty rice", "Grains & Staples", "500 gm", Decimal("84.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Kodagu", "Heritage Coorg specialty rice", "Grains & Staples", "1 kg", Decimal("158.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Kodagu", "Heritage Coorg specialty rice", "Grains & Staples", "2 kg", Decimal("304.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Kodagu", "Heritage Coorg specialty rice", "Grains & Staples", "5 kg", Decimal("720.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Kodagu", "Heritage Coorg specialty rice", "Grains & Staples", "10 kg", Decimal("1390.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Kodagu", "Heritage Coorg specialty rice", "Grains & Staples", "25 kg", Decimal("3320.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+
+    ("Aged Basmati Rice", "Rice", "Tamil", "Traditional Cauvery delta rice", "Grains & Staples", "500 gm", Decimal("76.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Tamil", "Traditional Cauvery delta rice", "Grains & Staples", "1 kg", Decimal("142.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Tamil", "Traditional Cauvery delta rice", "Grains & Staples", "2 kg", Decimal("274.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Tamil", "Traditional Cauvery delta rice", "Grains & Staples", "5 kg", Decimal("645.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Tamil", "Traditional Cauvery delta rice", "Grains & Staples", "10 kg", Decimal("1240.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+    ("Aged Basmati Rice", "Rice", "Tamil", "Traditional Cauvery delta rice", "Grains & Staples", "25 kg", Decimal("2980.00"), "https://images.unsplash.com/photo-1586201375761-83865001e31c?w=400"),
+
+    # Groundnut Oil
+    ("Cold-Pressed Groundnut Oil", "Groundnut Oil", "Dhara", "Unrefined wood-pressed cooking oil", "Grains & Staples", "500 ml", Decimal("178.00"), "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=400"),
+    ("Cold-Pressed Groundnut Oil", "Groundnut Oil", "Dhara", "Unrefined wood-pressed cooking oil", "Grains & Staples", "1 L", Decimal("340.00"), "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=400"),
+    ("Cold-Pressed Groundnut Oil", "Groundnut Oil", "24 Mantra", "Organic cold-pressed groundnut oil", "Grains & Staples", "500 ml", Decimal("215.00"), "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=400"),
+    ("Cold-Pressed Groundnut Oil", "Groundnut Oil", "24 Mantra", "Organic cold-pressed groundnut oil", "Grains & Staples", "1 L", Decimal("410.00"), "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?w=400"),
+
+    # Atta
     ("Whole Wheat Chakki Atta", "Atta", "Aashirvaad", "Stone-ground whole wheat flour", "Grains & Staples", "1 kg", Decimal("65.00"), "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=400"),
     ("Whole Wheat Chakki Atta", "Atta", "Aashirvaad", "Stone-ground whole wheat flour", "Grains & Staples", "5 kg", Decimal("285.00"), "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=400"),
     ("Whole Wheat Chakki Atta", "Atta", "Aashirvaad", "Stone-ground whole wheat flour", "Grains & Staples", "10 kg", Decimal("540.00"), "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=400"),
     ("Whole Wheat Chakki Atta", "Atta", "Pillsbury", "Chakki fresh whole wheat flour", "Grains & Staples", "5 kg", Decimal("275.00"), "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=400"),
     ("Whole Wheat Chakki Atta", "Atta", "Pillsbury", "Chakki fresh whole wheat flour", "Grains & Staples", "10 kg", Decimal("520.00"), "https://images.unsplash.com/photo-1509440159596-0249088772ff?w=400"),
 
-    ("Sourdough Country Loaf", "Bread", "FreshCart", "Slow-fermented artisan bread", "Bakery & Breakfast", "400 g", Decimal("165.00"), "https://images.unsplash.com/photo-1585478259715-876acc5be8eb?w=400"),
+    # Bread
+    ("Sourdough Country Loaf", "Bread", "Britannia", "Slow-fermented artisan bread", "Bakery & Breakfast", "400 g", Decimal("165.00"), "https://images.unsplash.com/photo-1585478259715-876acc5be8eb?w=400"),
+    ("Sourdough Country Loaf", "Bread", "Harvest Gold", "Crusty multigrain sourdough loaf", "Bakery & Breakfast", "400 g", Decimal("145.00"), "https://images.unsplash.com/photo-1585478259715-876acc5be8eb?w=400"),
+    ("Sourdough Country Loaf", "Bread", "Harvest Gold", "Crusty multigrain sourdough loaf", "Bakery & Breakfast", "700 g", Decimal("240.00"), "https://images.unsplash.com/photo-1585478259715-876acc5be8eb?w=400"),
+
+    # Oats
     ("Rolled Oats", "Oats", "Quaker", "100% wholegrain breakfast oats", "Bakery & Breakfast", "500 g", Decimal("105.00"), "https://images.unsplash.com/photo-1517673132405-a56a62b18caf?w=400"),
     ("Rolled Oats", "Oats", "Quaker", "100% wholegrain breakfast oats", "Bakery & Breakfast", "1 kg", Decimal("195.00"), "https://images.unsplash.com/photo-1517673132405-a56a62b18caf?w=400"),
-    ("Filter Coffee Roast", "Coffee", "FreshCart", "80:20 Arabica chicory blend", "Beverages", "250 g", Decimal("210.00"), "https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=400"),
-    ("Cold-Pressed Valencia Orange Juice", "Orange Juice", "FreshCart", "No added sugar fresh juice", "Beverages", "1 L", Decimal("180.00"), "https://images.unsplash.com/photo-1621506289937-a8e4df240d0b?w=400"),
-    ("Roasted California Almonds", "Almonds", "FreshCart", "Lightly salted crunchy almonds", "Snacks & Pantry", "200 g", Decimal("290.00"), "https://images.unsplash.com/photo-1508061253366-f7da158b6d46?w=400"),
-    ("Roasted California Almonds", "Almonds", "FreshCart", "Lightly salted crunchy almonds", "Snacks & Pantry", "500 g", Decimal("680.00"), "https://images.unsplash.com/photo-1508061253366-f7da158b6d46?w=400"),
+    ("Rolled Oats", "Oats", "Saffola", "High-fiber rolled breakfast oats", "Bakery & Breakfast", "500 g", Decimal("115.00"), "https://images.unsplash.com/photo-1517673132405-a56a62b18caf?w=400"),
+    ("Rolled Oats", "Oats", "Saffola", "High-fiber rolled breakfast oats", "Bakery & Breakfast", "1 kg", Decimal("210.00"), "https://images.unsplash.com/photo-1517673132405-a56a62b18caf?w=400"),
+
+    # Coffee
+    ("Filter Coffee Roast", "Coffee", "Cothas", "80:20 Arabica chicory blend", "Beverages", "250 g", Decimal("210.00"), "https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=400"),
+    ("Filter Coffee Roast", "Coffee", "Cothas", "80:20 Arabica chicory blend", "Beverages", "500 g", Decimal("395.00"), "https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=400"),
+    ("Filter Coffee Roast", "Coffee", "Malabar Roast", "Single-estate Chikmagalur roast", "Beverages", "250 g", Decimal("245.00"), "https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=400"),
+    ("Filter Coffee Roast", "Coffee", "Malabar Roast", "Single-estate Chikmagalur roast", "Beverages", "500 g", Decimal("460.00"), "https://images.unsplash.com/photo-1559056199-641a0ac8b55e?w=400"),
+
+    # Orange Juice
+    ("Cold-Pressed Valencia Orange Juice", "Orange Juice", "Tropicana", "No added sugar fresh juice", "Beverages", "500 ml", Decimal("98.00"), "https://images.unsplash.com/photo-1621506289937-a8e4df240d0b?w=400"),
+    ("Cold-Pressed Valencia Orange Juice", "Orange Juice", "Tropicana", "No added sugar fresh juice", "Beverages", "1 L", Decimal("180.00"), "https://images.unsplash.com/photo-1621506289937-a8e4df240d0b?w=400"),
+    ("Cold-Pressed Valencia Orange Juice", "Orange Juice", "Raw Pressery", "Cold-pressed Valencia orange juice", "Beverages", "500 ml", Decimal("135.00"), "https://images.unsplash.com/photo-1621506289937-a8e4df240d0b?w=400"),
+    ("Cold-Pressed Valencia Orange Juice", "Orange Juice", "Raw Pressery", "Cold-pressed Valencia orange juice", "Beverages", "1 L", Decimal("250.00"), "https://images.unsplash.com/photo-1621506289937-a8e4df240d0b?w=400"),
+
+    # Almonds
+    ("Roasted California Almonds", "Almonds", "Happilo", "Lightly salted crunchy almonds", "Snacks & Pantry", "200 g", Decimal("290.00"), "https://images.unsplash.com/photo-1508061253366-f7da158b6d46?w=400"),
+    ("Roasted California Almonds", "Almonds", "Happilo", "Lightly salted crunchy almonds", "Snacks & Pantry", "500 g", Decimal("680.00"), "https://images.unsplash.com/photo-1508061253366-f7da158b6d46?w=400"),
+    ("Roasted California Almonds", "Almonds", "Nutraj", "Premium California roasted almonds", "Snacks & Pantry", "200 g", Decimal("265.00"), "https://images.unsplash.com/photo-1508061253366-f7da158b6d46?w=400"),
+    ("Roasted California Almonds", "Almonds", "Nutraj", "Premium California roasted almonds", "Snacks & Pantry", "500 g", Decimal("625.00"), "https://images.unsplash.com/photo-1508061253366-f7da158b6d46?w=400"),
 ]
 
 

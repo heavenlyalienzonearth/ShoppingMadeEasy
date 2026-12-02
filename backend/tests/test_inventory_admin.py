@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from fpdf import FPDF
 import openpyxl
 
+from app.db.seed import SEED_PRODUCTS
 from app.services.email_service import EmailService
 from tests.test_auth import register_and_login
 
@@ -25,7 +26,7 @@ def test_inventory_low_stock_and_supplier_invoice_pdf(client: TestClient) -> Non
     assert inv_res.status_code == 200
     data = inv_res.json()
     assert data["low_stock_threshold"] == 10
-    assert data["total_products_count"] == 42
+    assert data["total_products_count"] == len(SEED_PRODUCTS)
     # FreshMart Indiranagar has 3 out-of-stock items (< 10)
     assert data["low_stock_count"] >= 3
 

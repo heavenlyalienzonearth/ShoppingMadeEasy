@@ -7,6 +7,7 @@ import openpyxl
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.db.seed import SEED_PRODUCTS
 from app.models import Supplier
 
 
@@ -36,7 +37,7 @@ def test_multi_supplier_rate_chart_diff_and_overdue_promise_override(
     )
     assert s1.status_code == 201, s1.text
     s1_data = s1.json()
-    assert len(s1_data["rate_chart"]) == 42
+    assert len(s1_data["rate_chart"]) == len(SEED_PRODUCTS)
 
     s2 = client.post(
         "/api/v1/store-owner/suppliers",
