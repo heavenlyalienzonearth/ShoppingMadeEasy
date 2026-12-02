@@ -235,9 +235,9 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
           <section class="card">
             <h2>Upload Excel (.xlsx) — Refill or Add Seasonal Products</h2>
             <p class="sub">
-              Upload an Excel sheet with columns <code>product_name</code>, <code>category_name</code>,
-              <code>unit_of_measure</code>, <code>quantity</code>, <code>unit_price</code>,
-              <code>description</code>, and <code>is_seasonal</code>.
+              Upload an Excel sheet with columns <code>product_name</code>, <code>product_type</code>,
+              <code>brand_name</code>, <code>category_name</code>, <code>unit_of_measure</code>,
+              <code>quantity</code>, <code>unit_price</code>, <code>description</code>, and <code>is_seasonal</code>.
             </p>
             <div class="upload-actions">
               <button type="button" class="btn btn-secondary btn-sm" (click)="downloadTemplate()">

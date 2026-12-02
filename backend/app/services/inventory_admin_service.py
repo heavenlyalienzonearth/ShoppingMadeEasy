@@ -37,6 +37,8 @@ class ParsedInventoryRow:
     category_name: str = "Seasonal & New"
     description: str | None = None
     is_seasonal: bool = False
+    product_type: str | None = None
+    brand_name: str | None = None
 
 
 def _quantize(val: Decimal) -> Decimal:
@@ -163,6 +165,8 @@ def generate_excel_template() -> bytes:
     ws.title = "InventoryUpload"
     ws.append([
         "product_name",
+        "product_type",
+        "brand_name",
         "category_name",
         "unit_of_measure",
         "quantity",
@@ -170,8 +174,10 @@ def generate_excel_template() -> bytes:
         "description",
         "is_seasonal",
     ])
-    ws.append(["Organic Baby Spinach", "Fresh Produce", "250 g", 30, 65.00, "Refill existing product", "false"])
-    ws.append(["Alphonso Mangoes", "Seasonal & New", "1 kg", 25, 220.00, "Summer seasonal mangoes", "true"])
+    ws.append(["A2 Farm Fresh Milk", "Milk", "Nandini", "Dairy & Eggs", "500 ml", 25, 28.00, "Refill existing Nandini Milk", "false"])
+    ws.append(["Malai Paneer", "Paneer", "Heritage", "Dairy & Eggs", "400 gms", 18, 210.00, "New Heritage Paneer 400g pack", "false"])
+    ws.append(["Dragon Fruit", "Dragon Fruit", "ExoticFarms", "Seasonal & New", "500 g", 20, 195.00, "Fresh pink dragon fruit (seasonal)", "true"])
+    ws.append(["Kashmiri Saffron Honey", "Honey", "ValleyPure", "Snacks & Pantry", "250 g", 15, 340.00, "Pure saffron-infused honey", "true"])
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -196,9 +202,26 @@ def _upsert_inventory_rows(
             if not clean_name or row.quantity <= 0:
                 continue
 
-            product = db.scalar(
-                select(Product).where(func.lower(Product.ProductName) == clean_name.lower())
-            )
+            clean_unit = (row.unit_of_measure or "1 unit").strip()
+            if row.brand_name:
+                product = db.scalar(
+                    select(Product).where(
+                        func.lower(Product.ProductName) == clean_name.lower(),
+                        func.lower(Product.BrandName) == row.brand_name.strip().lower(),
+                        func.lower(Product.UnitOfMeasure) == clean_unit.lower(),
+                    )
+                )
+            else:
+                product = db.scalar(
+                    select(Product).where(
+                        func.lower(Product.ProductName) == clean_name.lower(),
+                        func.lower(Product.UnitOfMeasure) == clean_unit.lower(),
+                    )
+                )
+                if not product:
+                    product = db.scalar(
+                        select(Product).where(func.lower(Product.ProductName) == clean_name.lower())
+                    )
             if product:
                 if row.is_seasonal and not product.IsSeasonal:
                     product.IsSeasonal = True
@@ -239,9 +262,11 @@ def _upsert_inventory_rows(
 
                 product = Product(
                     ProductName=clean_name,
+                    ProductType=(row.product_type or clean_name).strip(),
+                    BrandName=(row.brand_name or "Standard").strip(),
                     Description=row.description or f"{clean_name} ({cat_name})",
                     CategoryId=category.CategoryId,
-                    UnitOfMeasure=(row.unit_of_measure or "1 unit").strip(),
+                    UnitOfMeasure=clean_unit,
                     IsSeasonal=row.is_seasonal,
                     IsActive=True,
                 )
@@ -346,6 +371,14 @@ def process_excel_upload(
         if "is_seasonal" in col_idx and col_idx["is_seasonal"] < len(row) and row[col_idx["is_seasonal"]] is not None:
             is_seasonal = str(row[col_idx["is_seasonal"]]).strip().lower() in {"true", "1", "yes", "y"}
 
+        prod_type = None
+        if "product_type" in col_idx and col_idx["product_type"] < len(row) and row[col_idx["product_type"]]:
+            prod_type = str(row[col_idx["product_type"]]).strip()
+
+        brand = None
+        if "brand_name" in col_idx and col_idx["brand_name"] < len(row) and row[col_idx["brand_name"]]:
+            brand = str(row[col_idx["brand_name"]]).strip()
+
         parsed.append(
             ParsedInventoryRow(
                 product_name=str(name_val).strip(),
@@ -355,6 +388,8 @@ def process_excel_upload(
                 category_name=cat,
                 description=desc,
                 is_seasonal=is_seasonal,
+                product_type=prod_type,
+                brand_name=brand,
             )
         )
 
