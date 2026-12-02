@@ -108,15 +108,15 @@ def generate_supplier_invoice_pdf(
     # Table header
     pdf.set_font("Helvetica", "B", 9)
     pdf.set_fill_color(230, 244, 237)
-    pdf.cell(68, 8, "Product Name", border=1, fill=True)
+    pdf.cell(68, 8, "Product / Brand", border=1, fill=True)
     pdf.cell(24, 8, "Unit", border=1, fill=True)
     pdf.cell(22, 8, "In Stock", border=1, align="R", fill=True)
     pdf.cell(22, 8, "Order Qty", border=1, align="R", fill=True)
     pdf.cell(26, 8, "Unit Price", border=1, align="R", fill=True)
     pdf.cell(28, 8, "Line Total", border=1, align="R", fill=True, ln=True)
 
-    pdf.set_font("Helvetica", "", 9)
-    grand_total = Decimal("0.00")
+    # Group items by ProductType
+    grouped_rows: dict[str, list[tuple[StoreInventory, int]]] = {}
     for req in items:
         pid = int(req["product_id"])
         qty = int(req["order_quantity"])
@@ -125,18 +125,30 @@ def generate_supplier_invoice_pdf(
         inv = inv_map.get(pid)
         if not inv:
             raise AppError(f"Product ID {pid} not found in store inventory.", code="PRODUCT_NOT_FOUND")
-        unit_price = _quantize(inv.UnitPrice)
-        line_total = _quantize(unit_price * qty)
-        grand_total += line_total
+        p_type = inv.product.ProductType or inv.product.ProductName
+        grouped_rows.setdefault(p_type, []).append((inv, qty))
 
-        name = inv.product.ProductName[:34]
-        unit = inv.product.UnitOfMeasure[:12]
-        pdf.cell(68, 7, name, border=1)
-        pdf.cell(24, 7, unit, border=1)
-        pdf.cell(22, 7, str(inv.AvailableQuantity), border=1, align="R")
-        pdf.cell(22, 7, str(qty), border=1, align="R")
-        pdf.cell(26, 7, f"{settings.ORDER_CURRENCY} {unit_price:.2f}", border=1, align="R")
-        pdf.cell(28, 7, f"{settings.ORDER_CURRENCY} {line_total:.2f}", border=1, align="R", ln=True)
+    grand_total = Decimal("0.00")
+    for p_type, entries in grouped_rows.items():
+        pdf.set_font("Helvetica", "B", 9)
+        pdf.set_fill_color(241, 245, 249)
+        pdf.cell(190, 7, f"  {p_type} ({len(entries)} {'variant' if len(entries) == 1 else 'variants'})", border=1, fill=True, ln=True)
+
+        pdf.set_font("Helvetica", "", 9)
+        for inv, qty in entries:
+            unit_price = _quantize(inv.UnitPrice)
+            line_total = _quantize(unit_price * qty)
+            grand_total += line_total
+
+            brand = inv.product.BrandName or "Standard"
+            name = f"{brand} - {inv.product.ProductName}"[:34]
+            unit = inv.product.UnitOfMeasure[:12]
+            pdf.cell(68, 7, name, border=1)
+            pdf.cell(24, 7, unit, border=1)
+            pdf.cell(22, 7, str(inv.AvailableQuantity), border=1, align="R")
+            pdf.cell(22, 7, str(qty), border=1, align="R")
+            pdf.cell(26, 7, f"{settings.ORDER_CURRENCY} {unit_price:.2f}", border=1, align="R")
+            pdf.cell(28, 7, f"{settings.ORDER_CURRENCY} {line_total:.2f}", border=1, align="R", ln=True)
 
     pdf.ln(3)
     pdf.set_font("Helvetica", "B", 11)

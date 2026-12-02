@@ -169,36 +169,58 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                 </button>
               </div>
 
-              <div class="table-wrap">
-                <table>
+              <div class="table-wrap pro-table-wrap">
+                <table class="pro-table">
                   <thead>
                     <tr>
-                      <th>Product</th>
+                      <th>Product / Brand</th>
                       <th>Category</th>
-                      <th>Unit</th>
-                      <th>Current Stock</th>
-                      <th>Reorder Qty</th>
+                      <th>Weight / Unit</th>
+                      <th class="num-col">Price</th>
+                      <th class="num-col">In Stock</th>
+                      <th class="num-col">Min Limit</th>
+                      <th class="num-col">Reorder Qty</th>
                     </tr>
                   </thead>
                   <tbody>
-                    @for (item of inv.low_stock_products; track item.product_id) {
-                      <tr>
-                        <td><strong>{{ item.product_name }}</strong></td>
-                        <td>{{ item.category_name }}</td>
-                        <td>{{ item.unit_of_measure }}</td>
-                        <td><span class="low-pill">{{ item.available_quantity }} left</span></td>
-                        <td>
-                          <input
-                            type="number"
-                            min="1"
-                            max="10000"
-                            class="form-control qty-input"
-                            [ngModel]="restockQuantities()[item.product_id] ?? inv.default_restock_quantity"
-                            (ngModelChange)="setRestockQty(item.product_id, +$event)"
-                            [attr.aria-label]="'Reorder quantity for ' + item.product_name"
-                          />
+                    @for (grp of groupedLowStockProducts(); track grp.product_type) {
+                      <tr class="group-header-row">
+                        <td colspan="7">
+                          <div class="group-header-cell">
+                            <span class="group-title">{{ grp.product_type }}</span>
+                            <span class="cat-chip">{{ grp.category_name }}</span>
+                            <span class="group-count">{{ grp.items.length }} {{ grp.items.length === 1 ? 'variant' : 'variants' }}</span>
+                          </div>
                         </td>
                       </tr>
+                      @for (item of grp.items; track item.product_id) {
+                        <tr class="pro-row">
+                          <td>
+                            <div class="prod-name-cell prod-brand-indent">
+                              <strong>{{ item.brand_name || 'Standard' }} — {{ item.product_name }}</strong>
+                              @if (item.is_seasonal) {
+                                <span class="tag-seasonal">Seasonal</span>
+                              }
+                            </div>
+                          </td>
+                          <td><span class="cat-chip">{{ item.category_name }}</span></td>
+                          <td class="unit-cell"><strong>{{ item.unit_of_measure }}</strong></td>
+                          <td class="num-col price-cell">{{ item.currency_code }} {{ item.unit_price | number:'1.2-2' }}</td>
+                          <td class="num-col"><span class="low-pill">{{ item.available_quantity }} left</span></td>
+                          <td class="num-col">{{ item.min_stock_threshold ?? inv.low_stock_threshold }}</td>
+                          <td class="num-col">
+                            <input
+                              type="number"
+                              min="1"
+                              max="10000"
+                              class="form-control pro-qty-input"
+                              [ngModel]="restockQuantities()[item.product_id] ?? inv.default_restock_quantity"
+                              (ngModelChange)="setRestockQty(item.product_id, +$event)"
+                              [attr.aria-label]="'Reorder quantity for ' + item.brand_name + ' ' + item.product_name + ' ' + item.unit_of_measure"
+                            />
+                          </td>
+                        </tr>
+                      }
                     }
                   </tbody>
                 </table>
@@ -1033,6 +1055,19 @@ export class ProfileComponent implements OnInit {
   readonly groupedFilteredProducts = computed(() => {
     const groups = new Map<string, { product_type: string; category_name: string; items: StoreInventoryItem[] }>();
     for (const p of this.filteredProducts()) {
+      const pType = p.product_type || p.product_name;
+      let grp = groups.get(pType);
+      if (!grp) {
+        grp = { product_type: pType, category_name: p.category_name, items: [] };
+        groups.set(pType, grp);
+      }
+      grp.items.push(p);
+    }
+    return Array.from(groups.values());
+  });
+  readonly groupedLowStockProducts = computed(() => {
+    const groups = new Map<string, { product_type: string; category_name: string; items: StoreInventoryItem[] }>();
+    for (const p of this.inventorySummary()?.low_stock_products ?? []) {
       const pType = p.product_type || p.product_name;
       let grp = groups.get(pType);
       if (!grp) {
