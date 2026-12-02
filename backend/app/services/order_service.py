@@ -185,7 +185,11 @@ def _build_validated_items(
         order_items.append(
             OrderItem(
                 ProductId=pid,
-                ProductNameSnapshot=inv.product.ProductName,
+                ProductNameSnapshot=(
+                    f"{inv.product.BrandName} — {inv.product.ProductName}"
+                    if inv.product.BrandName
+                    else inv.product.ProductName
+                ),
                 UnitOfMeasureSnapshot=inv.product.UnitOfMeasure,
                 Quantity=qty,
                 UnitPriceSnapshot=unit_price,

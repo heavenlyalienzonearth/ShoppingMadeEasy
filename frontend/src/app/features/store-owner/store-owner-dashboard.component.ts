@@ -134,6 +134,15 @@ interface WsOrderEvent {
             <span class="urgent-count">{{ next3HoursOrders().length }} urgent</span>
           }
         </button>
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm print-all-btn"
+          [disabled]="acceptedOrdersCount() === 0"
+          (click)="printAcceptedOrders()"
+          title="Print rack pick list for all accepted orders"
+        >
+          🖨 Print Accepted Orders ({{ acceptedOrdersCount() }})
+        </button>
       </div>
 
       @if (loading()) {
@@ -185,7 +194,7 @@ interface WsOrderEvent {
                         <div class="status-actions">
                           @if (o.status === 'placed') {
                             <button type="button" class="btn btn-primary btn-sm" (click)="setStatus(o, 'preparing')">
-                              Start Preparing
+                              Accept &amp; Prepare
                             </button>
                           }
                           @if (o.status === 'preparing') {
@@ -196,6 +205,11 @@ interface WsOrderEvent {
                           @if (o.status === 'ready') {
                             <button type="button" class="btn btn-secondary btn-sm" (click)="setStatus(o, 'completed')">
                               Complete
+                            </button>
+                          }
+                          @if (o.status === 'preparing' || o.status === 'ready') {
+                            <button type="button" class="btn btn-secondary btn-sm" (click)="printOrderPickList(o)">
+                              🖨 Print
                             </button>
                           }
                         </div>
@@ -273,7 +287,7 @@ interface WsOrderEvent {
                 <div class="status-actions">
                   @if (o.status === 'placed') {
                     <button type="button" class="btn btn-primary btn-sm" (click)="setStatus(o, 'preparing')">
-                      Start Preparing
+                      Accept &amp; Prepare
                     </button>
                   }
                   @if (o.status === 'preparing') {
@@ -284,6 +298,11 @@ interface WsOrderEvent {
                   @if (o.status === 'ready') {
                     <button type="button" class="btn btn-secondary btn-sm" (click)="setStatus(o, 'completed')">
                       Complete
+                    </button>
+                  }
+                  @if (o.status === 'preparing' || o.status === 'ready') {
+                    <button type="button" class="btn btn-secondary btn-sm" (click)="printOrderPickList(o)">
+                      🖨 Print
                     </button>
                   }
                 </div>
@@ -404,7 +423,8 @@ interface WsOrderEvent {
     .sec-btns { display: flex; gap: 0.45rem; }
     .sec-verified { color: var(--primary); font-weight: 700; }
     .sec-rejected { color: var(--danger); font-weight: 700; }
-    .view-tabs { display: flex; gap: 0.65rem; flex-wrap: wrap; }
+    .view-tabs { display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; }
+    .print-all-btn { margin-left: auto; }
     .view-tab {
       border: 1px solid var(--border);
       background: var(--surface);
@@ -638,6 +658,118 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
 
   enableAndTestSound(): void {
     void this.sound.playBuzz();
+  }
+
+  acceptedOrdersCount(): number {
+    return this.orders().filter((o) => o.status === 'preparing').length;
+  }
+
+  printOrderPickList(order: Order): void {
+    this.openPickListPrintWindow([order]);
+  }
+
+  printAcceptedOrders(): void {
+    const accepted = this.orders().filter((o) => o.status === 'preparing');
+    if (accepted.length === 0) return;
+    this.openPickListPrintWindow(accepted);
+  }
+
+  private escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  private openPickListPrintWindow(orderList: Order[]): void {
+    const storeName = this.escapeHtml(this.auth.currentUser()?.store_name || 'GreenBasket Store');
+    const printedAt = new Date().toLocaleString();
+
+    const orderBlocks = orderList
+      .map((o) => {
+        const ref = this.escapeHtml(o.order_reference);
+        const fulfillment = o.fulfillment_type === 'pickup' ? 'Self-Pickup' : 'Delivery';
+        const scheduled = o.scheduled_delivery_at_utc
+          ? ` | Scheduled: ${this.escapeHtml(new Date(o.scheduled_delivery_at_utc).toLocaleString())}`
+          : '';
+        const rows = o.items
+          .map(
+            (it, idx) => `
+              <tr>
+                <td class="chk">&#9744;</td>
+                <td>${idx + 1}</td>
+                <td class="qty"><strong>${it.quantity}</strong></td>
+                <td><strong>${this.escapeHtml(it.product_name_snapshot)}</strong></td>
+                <td>${this.escapeHtml(it.unit_of_measure_snapshot)}</td>
+                <td class="basket"></td>
+              </tr>`
+          )
+          .join('');
+        return `
+          <section class="order-sheet">
+            <div class="sheet-head">
+              <div>
+                <h2>Order: ${ref}</h2>
+                <div class="meta">Status: ${this.escapeHtml(o.status.toUpperCase())} | ${fulfillment}${scheduled}</div>
+              </div>
+              <div class="meta">Items: <strong>${o.items.reduce((s, i) => s + i.quantity, 0)}</strong></div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th style="width:36px;">Pick</th>
+                  <th style="width:32px;">#</th>
+                  <th style="width:52px;">Qty</th>
+                  <th>Product &amp; Brand</th>
+                  <th style="width:100px;">Weight / Unit</th>
+                  <th style="width:110px;">Basket Check</th>
+                </tr>
+              </thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </section>`;
+      })
+      .join('');
+
+    const win = window.open('', '_blank', 'width=820,height=860');
+    if (!win) {
+      this.errorMsg.set('Pop-up blocked. Please allow pop-ups to print the worker pick list.');
+      return;
+    }
+
+    win.document.write(`<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Worker Pick List — ${storeName}</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 24px; color: #111827; }
+    header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #166534; padding-bottom: 8px; margin-bottom: 18px; }
+    header h1 { margin: 0; font-size: 20px; color: #166534; }
+    .meta { font-size: 12px; color: #4b5563; }
+    .order-sheet { border: 1px solid #cbd5e1; border-radius: 8px; padding: 14px; margin-bottom: 18px; page-break-inside: avoid; }
+    .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .sheet-head h2 { margin: 0 0 2px; font-size: 16px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 8px; text-align: left; }
+    th { background: #f1f5f9; font-size: 12px; }
+    .chk { text-align: center; font-size: 16px; }
+    .qty { text-align: center; font-size: 15px; }
+    @media print { body { margin: 12px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>${storeName} — Worker Rack Pick List</h1>
+    <div class="meta">Printed: ${this.escapeHtml(printedAt)}</div>
+  </header>
+  ${orderBlocks}
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`);
+    win.document.close();
   }
 
   private loadOrders(): void {
