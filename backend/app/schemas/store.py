@@ -29,6 +29,8 @@ class CategoryResponse(BaseModel):
 class ProductResponse(BaseModel):
     product_id: int
     product_name: str
+    product_type: str = ""
+    brand_name: str = "FreshCart"
     description: str | None
     category_id: int
     category_name: str
@@ -43,6 +45,8 @@ class StoreInventoryItemResponse(BaseModel):
     store_id: int
     product_id: int
     product_name: str
+    product_type: str = ""
+    brand_name: str = "FreshCart"
     description: str | None
     category_id: int
     category_name: str

@@ -117,11 +117,18 @@ def list_products(
         select(Product)
         .options(joinedload(Product.category))
         .where(Product.IsActive == True)  # noqa: E712
-        .order_by(Product.ProductName)
+        .order_by(Product.ProductType, Product.ProductName, Product.BrandName, Product.ProductId)
     )
     if search:
         pattern = f"%{search.strip()}%"
-        stmt = stmt.where(or_(Product.ProductName.ilike(pattern), Product.Description.ilike(pattern)))
+        stmt = stmt.where(
+            or_(
+                Product.ProductName.ilike(pattern),
+                Product.ProductType.ilike(pattern),
+                Product.BrandName.ilike(pattern),
+                Product.Description.ilike(pattern),
+            )
+        )
     if category_id is not None:
         stmt = stmt.where(Product.CategoryId == category_id)
 
@@ -130,6 +137,8 @@ def list_products(
         ProductResponse(
             product_id=p.ProductId,
             product_name=p.ProductName,
+            product_type=p.ProductType or p.ProductName,
+            brand_name=p.BrandName,
             description=p.Description,
             category_id=p.CategoryId,
             category_name=p.category.CategoryName,
@@ -156,11 +165,18 @@ def get_store_inventory(
         .join(ProductCategory, Product.CategoryId == ProductCategory.CategoryId)
         .options(joinedload(StoreInventory.product).joinedload(Product.category))
         .where(StoreInventory.StoreId == store_id, Product.IsActive == True)  # noqa: E712
-        .order_by(Product.ProductName)
+        .order_by(Product.ProductType, Product.ProductName, Product.BrandName, Product.ProductId)
     )
     if search:
         pattern = f"%{search.strip()}%"
-        stmt = stmt.where(or_(Product.ProductName.ilike(pattern), Product.Description.ilike(pattern)))
+        stmt = stmt.where(
+            or_(
+                Product.ProductName.ilike(pattern),
+                Product.ProductType.ilike(pattern),
+                Product.BrandName.ilike(pattern),
+                Product.Description.ilike(pattern),
+            )
+        )
     if category_id is not None:
         stmt = stmt.where(Product.CategoryId == category_id)
 
@@ -172,6 +188,8 @@ def get_store_inventory(
             store_id=inv.StoreId,
             product_id=inv.ProductId,
             product_name=inv.product.ProductName,
+            product_type=inv.product.ProductType or inv.product.ProductName,
+            brand_name=inv.product.BrandName,
             description=inv.product.Description,
             category_id=inv.product.CategoryId,
             category_name=inv.product.category.CategoryName,

@@ -25,7 +25,7 @@ def test_inventory_low_stock_and_supplier_invoice_pdf(client: TestClient) -> Non
     assert inv_res.status_code == 200
     data = inv_res.json()
     assert data["low_stock_threshold"] == 10
-    assert data["total_products_count"] == 14
+    assert data["total_products_count"] == 42
     # FreshMart Indiranagar has 3 out-of-stock items (< 10)
     assert data["low_stock_count"] >= 3
 

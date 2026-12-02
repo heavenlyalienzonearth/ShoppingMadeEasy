@@ -307,9 +307,9 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
               <table class="pro-table">
                 <thead>
                   <tr>
-                    <th>Product</th>
+                    <th>Product / Brand</th>
                     <th>Category</th>
-                    <th>Unit</th>
+                    <th>Weight / Unit</th>
                     <th class="num-col">Price</th>
                     <th class="num-col">In Stock</th>
                     <th>Reorder Mode</th>
@@ -319,73 +319,85 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                   </tr>
                 </thead>
                 <tbody>
-                  @for (p of filteredProducts(); track p.product_id) {
-                    <tr class="pro-row" [class.daily-row]="p.is_daily_item">
-                      <td>
-                        <div class="prod-name-cell">
-                          <strong>{{ p.product_name }}</strong>
-                          @if (p.is_seasonal) {
-                            <span class="tag-seasonal">Seasonal</span>
-                          }
+                  @for (grp of groupedFilteredProducts(); track grp.product_type) {
+                    <tr class="group-header-row">
+                      <td colspan="9">
+                        <div class="group-header-cell">
+                          <span class="group-title">{{ grp.product_type }}</span>
+                          <span class="cat-chip">{{ grp.category_name }}</span>
+                          <span class="group-count">{{ grp.items.length }} {{ grp.items.length === 1 ? 'variant' : 'variants' }}</span>
                         </div>
                       </td>
-                      <td><span class="cat-chip">{{ p.category_name }}</span></td>
-                      <td class="unit-cell">{{ p.unit_of_measure }}</td>
-                      <td class="num-col price-cell">{{ p.currency_code }} {{ p.unit_price | number:'1.2-2' }}</td>
-                      <td class="num-col">
-                        <span class="stock-num" [class.stock-low-num]="p.available_quantity < (p.min_stock_threshold ?? 10)">
-                          {{ p.available_quantity }}
-                        </span>
-                      </td>
-                      <td>
-                        <label class="switch-toggle">
-                          <input
-                            type="checkbox"
-                            [checked]="!!p.is_daily_item"
-                            (change)="onToggleDailyItem(p, $event)"
-                          />
-                          <span class="switch-track" aria-hidden="true"></span>
-                          @if (p.is_daily_item) {
-                            <span class="flashy-daily">Daily</span>
-                          } @else {
-                            <span class="std-label">Standard</span>
-                          }
-                        </label>
-                      </td>
-                      <td class="num-col">
-                        <input
-                          type="number"
-                          min="1"
-                          max="10000"
-                          class="form-control pro-qty-input"
-                          [ngModel]="p.min_stock_threshold || 1"
-                          (change)="onMinThresholdChange(p, $event)"
-                          [attr.aria-label]="'Minimum stock limit for ' + p.product_name"
-                        />
-                      </td>
-                      <td class="num-col">
-                        @if (p.is_daily_item) {
+                    </tr>
+                    @for (p of grp.items; track p.product_id) {
+                      <tr class="pro-row" [class.daily-row]="p.is_daily_item">
+                        <td>
+                          <div class="prod-name-cell prod-brand-indent">
+                            <strong>{{ p.brand_name || 'FreshCart' }}</strong>
+                            <span class="prod-sublabel">{{ p.product_name }}</span>
+                            @if (p.is_seasonal) {
+                              <span class="tag-seasonal">Seasonal</span>
+                            }
+                          </div>
+                        </td>
+                        <td><span class="cat-chip">{{ p.category_name }}</span></td>
+                        <td class="unit-cell"><strong>{{ p.unit_of_measure }}</strong></td>
+                        <td class="num-col price-cell">{{ p.currency_code }} {{ p.unit_price | number:'1.2-2' }}</td>
+                        <td class="num-col">
+                          <span class="stock-num" [class.stock-low-num]="p.available_quantity < (p.min_stock_threshold ?? 10)">
+                            {{ p.available_quantity }}
+                          </span>
+                        </td>
+                        <td>
+                          <label class="switch-toggle">
+                            <input
+                              type="checkbox"
+                              [checked]="!!p.is_daily_item"
+                              (change)="onToggleDailyItem(p, $event)"
+                            />
+                            <span class="switch-track" aria-hidden="true"></span>
+                            @if (p.is_daily_item) {
+                              <span class="flashy-daily">Daily</span>
+                            } @else {
+                              <span class="std-label">Standard</span>
+                            }
+                          </label>
+                        </td>
+                        <td class="num-col">
                           <input
                             type="number"
                             min="1"
                             max="10000"
                             class="form-control pro-qty-input"
-                            [ngModel]="p.auto_reorder_quantity || 1"
-                            (change)="onAutoReorderQtyChange(p, $event)"
-                            [attr.aria-label]="'Auto-order quantity for ' + p.product_name"
+                            [ngModel]="p.min_stock_threshold || 1"
+                            (change)="onMinThresholdChange(p, $event)"
+                            [attr.aria-label]="'Minimum stock limit for ' + p.product_name + ' ' + p.brand_name + ' ' + p.unit_of_measure"
                           />
-                        } @else {
-                          <span class="muted">—</span>
-                        }
-                      </td>
-                      <td>
-                        @if (p.available_quantity < (p.min_stock_threshold ?? 10)) {
-                          <span class="low-pill">Low Stock</span>
-                        } @else {
-                          <span class="ok-pill">In Stock</span>
-                        }
-                      </td>
-                    </tr>
+                        </td>
+                        <td class="num-col">
+                          @if (p.is_daily_item) {
+                            <input
+                              type="number"
+                              min="1"
+                              max="10000"
+                              class="form-control pro-qty-input"
+                              [ngModel]="p.auto_reorder_quantity || 1"
+                              (change)="onAutoReorderQtyChange(p, $event)"
+                              [attr.aria-label]="'Auto-order quantity for ' + p.product_name + ' ' + p.brand_name + ' ' + p.unit_of_measure"
+                            />
+                          } @else {
+                            <span class="muted">—</span>
+                          }
+                        </td>
+                        <td>
+                          @if (p.available_quantity < (p.min_stock_threshold ?? 10)) {
+                            <span class="low-pill">Low Stock</span>
+                          } @else {
+                            <span class="ok-pill">In Stock</span>
+                          }
+                        </td>
+                      </tr>
+                    }
                   }
                 </tbody>
               </table>
@@ -959,6 +971,22 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
     .rate-table { margin-top: 0.75rem; }
     .price-up { color: var(--danger); font-weight: 700; }
     .price-down { color: var(--primary); font-weight: 700; }
+    .group-header-row td {
+      background: #f1f5f9;
+      padding: 0.5rem 0.75rem;
+      border-top: 2px solid #cbd5e1;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .group-header-cell {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+    .group-title { font-weight: 700; font-size: 0.95rem; color: #0f172a; }
+    .group-count { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
+    .prod-brand-indent { padding-left: 0.65rem; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+    .prod-sublabel { font-size: 0.78rem; color: var(--text-muted); }
     @media (max-width: 820px) {
       .add-supplier-row { grid-template-columns: 1fr; }
     }
@@ -994,11 +1022,27 @@ export class ProfileComponent implements OnInit {
       if (q) {
         return (
           p.product_name.toLowerCase().includes(q) ||
+          (p.product_type ?? '').toLowerCase().includes(q) ||
+          (p.brand_name ?? '').toLowerCase().includes(q) ||
+          p.unit_of_measure.toLowerCase().includes(q) ||
           p.category_name.toLowerCase().includes(q)
         );
       }
       return true;
     });
+  });
+  readonly groupedFilteredProducts = computed(() => {
+    const groups = new Map<string, { product_type: string; category_name: string; items: StoreInventoryItem[] }>();
+    for (const p of this.filteredProducts()) {
+      const pType = p.product_type || p.product_name;
+      let grp = groups.get(pType);
+      if (!grp) {
+        grp = { product_type: pType, category_name: p.category_name, items: [] };
+        groups.set(pType, grp);
+      }
+      grp.items.push(p);
+    }
+    return Array.from(groups.values());
   });
   readonly restockQuantities = signal<Record<number, number | undefined>>({});
   readonly supplierName = signal('GreenBasket Wholesale Supplier');

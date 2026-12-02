@@ -246,7 +246,20 @@ def upload_supplier_rate_chart_excel(
             if "is_seasonal" in col_idx and col_idx["is_seasonal"] < len(row) and row[col_idx["is_seasonal"]] is not None:
                 is_seasonal = str(row[col_idx["is_seasonal"]]).strip().lower() in {"true", "1", "yes"}
 
-            product = db.scalar(select(Product).where(func.lower(Product.ProductName) == clean_name.lower()))
+            product = db.scalar(
+                select(Product)
+                .where(
+                    func.lower(Product.ProductName) == clean_name.lower(),
+                    func.lower(Product.UnitOfMeasure) == unit.lower(),
+                )
+                .order_by(Product.ProductId)
+            )
+            if not product:
+                product = db.scalar(
+                    select(Product)
+                    .where(func.lower(Product.ProductName) == clean_name.lower())
+                    .order_by(Product.ProductId)
+                )
             if not product:
                 category = db.scalar(
                     select(ProductCategory).where(func.lower(ProductCategory.CategoryName) == cat_name.lower())
@@ -262,6 +275,7 @@ def upload_supplier_rate_chart_excel(
 
                 product = Product(
                     ProductName=clean_name,
+                    ProductType=clean_name,
                     Description=f"{clean_name} ({cat_name})",
                     CategoryId=category.CategoryId,
                     UnitOfMeasure=unit,

@@ -4,6 +4,7 @@ import { Store, StoreInventoryItem } from '../models/api.models';
 export interface CartItem {
   product_id: number;
   product_name: string;
+  brand_name?: string;
   unit_of_measure: string;
   unit_price: number;
   quantity: number;
@@ -80,6 +81,7 @@ export class DraftCartService {
           {
             product_id: inv.product_id,
             product_name: inv.product_name,
+            brand_name: inv.brand_name,
             unit_of_measure: inv.unit_of_measure,
             unit_price: Number(inv.unit_price),
             quantity: qty,

@@ -68,6 +68,8 @@ export interface StoreInventoryItem {
   store_id: number;
   product_id: number;
   product_name: string;
+  product_type: string;
+  brand_name: string;
   description: string | null;
   category_id: number;
   category_name: string;

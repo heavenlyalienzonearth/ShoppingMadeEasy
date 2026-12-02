@@ -14,6 +14,15 @@ import { ConfigService } from '../../core/services/config.service';
 import { DraftCartService } from '../../core/services/draft-cart.service';
 import { GroceryApiService } from '../../core/services/grocery-api.service';
 
+interface ProductGroup {
+  key: string;
+  product_type: string;
+  product_name: string;
+  category_name: string;
+  variants: StoreInventoryItem[];
+  brands: string[];
+}
+
 @Component({
   selector: 'app-new-order',
   standalone: true,
@@ -121,35 +130,85 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
 
             @if (loadingInventory()) {
               <p>Loading store inventory...</p>
-            } @else if (inventory().length === 0) {
+            } @else if (productGroups().length === 0) {
               <p class="muted">No products match your filter.</p>
             } @else {
               <div class="product-grid">
-                @for (item of inventory(); track item.product_id) {
-                  <article class="product-card" [class.out-of-stock]="!item.is_available">
-                    <div class="product-meta">
-                      <span class="cat-label">{{ item.category_name }}</span>
-                      <h3>{{ item.product_name }}</h3>
-                      <p class="unit">{{ item.unit_of_measure }}</p>
-                      <div class="price">{{ item.currency_code }} {{ item.unit_price | number:'1.2-2' }}</div>
-                    </div>
+                @for (group of productGroups(); track group.key) {
+                  @if (getSelectedVariant(group); as item) {
+                    <article class="product-card" [class.out-of-stock]="!item.is_available">
+                      <div class="product-meta">
+                        <span class="cat-label">{{ group.category_name }}</span>
+                        <h3>{{ group.product_type }}</h3>
+                        @if (group.product_name !== group.product_type) {
+                          <p class="prod-subname">{{ group.product_name }}</p>
+                        }
 
-                    @if (item.is_available) {
-                      <div class="stock-ok">In stock ({{ item.available_quantity }} available)</div>
-                      <div class="add-row">
-                        <button type="button" class="btn btn-primary btn-sm" (click)="cart.addItem(item, 1)">
-                          + Add to Cart
-                        </button>
+                        <div class="variant-controls">
+                          <label class="var-field">
+                            <span>Brand</span>
+                            <select
+                              class="var-select"
+                              [ngModel]="getSelectedBrand(group)"
+                              (ngModelChange)="setSelectedBrand(group, $event)"
+                              [attr.aria-label]="'Brand for ' + group.product_type"
+                            >
+                              @for (b of group.brands; track b) {
+                                <option [value]="b">{{ b }}</option>
+                              }
+                            </select>
+                          </label>
+                          <label class="var-field">
+                            <span>Weight</span>
+                            <select
+                              class="var-select"
+                              [ngModel]="getSelectedWeight(group)"
+                              (ngModelChange)="setSelectedWeight(group, $event)"
+                              [attr.aria-label]="'Weight for ' + group.product_type"
+                            >
+                              @for (w of getWeightsForBrand(group); track w) {
+                                <option [value]="w">{{ w }}</option>
+                              }
+                            </select>
+                          </label>
+                          <label class="var-field var-qty">
+                            <span>Qty</span>
+                            <input
+                              type="number"
+                              min="1"
+                              [max]="item.available_quantity || 1"
+                              class="var-input"
+                              [ngModel]="getSelectedQty(group.key)"
+                              (ngModelChange)="setSelectedQty(group.key, $event)"
+                              [attr.aria-label]="'Quantity for ' + group.product_type"
+                            />
+                          </label>
+                        </div>
+
+                        <div class="price">{{ item.currency_code }} {{ item.unit_price | number:'1.2-2' }}</div>
                       </div>
-                    } @else {
-                      <div class="stock-out">Unavailable at {{ activeStore.store_name }}</div>
-                      <div class="add-row">
-                        <button type="button" class="btn btn-secondary btn-sm" (click)="checkNearby(item)">
-                          Find Nearby Stores ({{ config.config()?.nearby_store_search_radius_km ?? 2 }} {{ config.config()?.store_distance_unit ?? 'km' }})
-                        </button>
-                      </div>
-                    }
-                  </article>
+
+                      @if (item.is_available) {
+                        <div class="stock-ok">In stock ({{ item.available_quantity }} available)</div>
+                        <div class="add-row">
+                          <button
+                            type="button"
+                            class="btn btn-primary btn-sm"
+                            (click)="cart.addItem(item, getSelectedQty(group.key))"
+                          >
+                            + Add to Cart
+                          </button>
+                        </div>
+                      } @else {
+                        <div class="stock-out">Unavailable at {{ activeStore.store_name }}</div>
+                        <div class="add-row">
+                          <button type="button" class="btn btn-secondary btn-sm" (click)="checkNearby(item)">
+                            Find Nearby Stores ({{ config.config()?.nearby_store_search_radius_km ?? 2 }} {{ config.config()?.store_distance_unit ?? 'km' }})
+                          </button>
+                        </div>
+                      }
+                    </article>
+                  }
                 }
               </div>
             }
@@ -204,7 +263,9 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                   <li class="cart-item" [class.invalid]="!ci.is_available">
                     <div class="ci-info">
                       <strong>{{ ci.product_name }}</strong>
-                      <span class="small-meta">{{ ci.unit_of_measure }} · {{ activeCurrency() }} {{ ci.unit_price | number:'1.2-2' }}</span>
+                      <span class="small-meta">
+                        @if (ci.brand_name) { {{ ci.brand_name }} · }{{ ci.unit_of_measure }} · {{ activeCurrency() }} {{ ci.unit_price | number:'1.2-2' }}
+                      </span>
                       @if (!ci.is_available) {
                         <span class="warn-text">Unavailable at {{ activeStore.store_name }}</span>
                       }
@@ -484,6 +545,31 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
       border-radius: var(--radius-sm);
     }
     .delivery-schedule label { font-size: 0.8rem; font-weight: 600; }
+    .prod-subname { margin: 0 0 0.45rem; font-size: 0.78rem; color: var(--text-muted); }
+    .variant-controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr 64px;
+      gap: 0.35rem;
+      margin: 0.45rem 0 0.55rem;
+    }
+    .var-field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+    .var-select,
+    .var-input {
+      padding: 0.3rem 0.4rem;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.8rem;
+      background: #fff;
+      color: var(--text);
+      width: 100%;
+    }
 
     @media (max-width: 980px) {
       .workspace-grid { grid-template-columns: 1fr; }
@@ -509,6 +595,35 @@ export class NewOrderComponent implements OnInit {
   readonly placingOrder = signal(false);
   readonly errorMsg = signal<string | null>(null);
   readonly nearbyResult = signal<NearbyStoresResponse | null>(null);
+  readonly selectedBrands = signal<Record<string, string>>({});
+  readonly selectedWeights = signal<Record<string, string>>({});
+  readonly selectedQuantities = signal<Record<string, number>>({});
+
+  readonly productGroups = computed<ProductGroup[]>(() => {
+    const map = new Map<string, ProductGroup>();
+    for (const item of this.inventory()) {
+      const pType = item.product_type || item.product_name;
+      const key = pType.toLowerCase();
+      let grp = map.get(key);
+      if (!grp) {
+        grp = {
+          key,
+          product_type: pType,
+          product_name: item.product_name,
+          category_name: item.category_name,
+          variants: [],
+          brands: [],
+        };
+        map.set(key, grp);
+      }
+      grp.variants.push(item);
+      const brand = item.brand_name || 'FreshCart';
+      if (!grp.brands.includes(brand)) {
+        grp.brands.push(brand);
+      }
+    }
+    return Array.from(map.values());
+  });
 
   readonly fulfillmentType = signal<'delivery' | 'pickup'>('delivery');
   readonly walkOrCycle = signal(false);
@@ -537,6 +652,62 @@ export class NewOrderComponent implements OnInit {
     Math.max(0, this.totalBeforeWallet() - this.estimatedWalletDiscount())
   );
   readonly hasUnavailableInCart = computed(() => this.cart.items().some((i) => !i.is_available));
+
+  getSelectedBrand(group: ProductGroup): string {
+    const saved = this.selectedBrands()[group.key];
+    return saved && group.brands.includes(saved) ? saved : group.brands[0];
+  }
+
+  setSelectedBrand(group: ProductGroup, brand: string): void {
+    this.selectedBrands.update((cur) => ({ ...cur, [group.key]: brand }));
+    const weights = group.variants
+      .filter((v) => (v.brand_name || 'FreshCart') === brand)
+      .map((v) => v.unit_of_measure);
+    const curWeight = this.selectedWeights()[group.key];
+    if (weights.length > 0 && (!curWeight || !weights.includes(curWeight))) {
+      this.selectedWeights.update((cur) => ({ ...cur, [group.key]: weights[0] }));
+    }
+  }
+
+  getWeightsForBrand(group: ProductGroup): string[] {
+    const brand = this.getSelectedBrand(group);
+    const weights: string[] = [];
+    for (const v of group.variants) {
+      if ((v.brand_name || 'FreshCart') === brand && !weights.includes(v.unit_of_measure)) {
+        weights.push(v.unit_of_measure);
+      }
+    }
+    return weights;
+  }
+
+  getSelectedWeight(group: ProductGroup): string {
+    const weights = this.getWeightsForBrand(group);
+    const saved = this.selectedWeights()[group.key];
+    return saved && weights.includes(saved) ? saved : weights[0];
+  }
+
+  setSelectedWeight(group: ProductGroup, weight: string): void {
+    this.selectedWeights.update((cur) => ({ ...cur, [group.key]: weight }));
+  }
+
+  getSelectedQty(groupKey: string): number {
+    return this.selectedQuantities()[groupKey] ?? 1;
+  }
+
+  setSelectedQty(groupKey: string, qty: number): void {
+    const clean = Math.max(1, Math.floor(Number(qty) || 1));
+    this.selectedQuantities.update((cur) => ({ ...cur, [groupKey]: clean }));
+  }
+
+  getSelectedVariant(group: ProductGroup): StoreInventoryItem {
+    const brand = this.getSelectedBrand(group);
+    const weight = this.getSelectedWeight(group);
+    return (
+      group.variants.find(
+        (v) => (v.brand_name || 'FreshCart') === brand && v.unit_of_measure === weight
+      ) ?? group.variants[0]
+    );
+  }
 
   ngOnInit(): void {
     this.loadStores();

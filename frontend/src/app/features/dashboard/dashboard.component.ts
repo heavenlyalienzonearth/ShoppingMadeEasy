@@ -588,6 +588,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
           store_id: st.store_id,
           product_id: cmp.product_id,
           product_name: cmp.product_name,
+          product_type: cmp.product_name,
+          brand_name: '',
           description: null,
           category_id: 0,
           category_name: cmp.category_name,
