@@ -148,7 +148,7 @@ interface ProductGroup {
                         }
 
                         <div class="variant-controls">
-                          <label class="var-field">
+                          <label class="var-field var-brand">
                             <span>Brand</span>
                             <select
                               class="var-select"
@@ -462,7 +462,7 @@ interface ProductGroup {
     .chip.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .product-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
       gap: 0.9rem;
     }
     .product-card {
@@ -560,9 +560,12 @@ interface ProductGroup {
     }
     .variant-controls {
       display: grid;
-      grid-template-columns: 1fr 1fr 64px;
-      gap: 0.35rem;
+      grid-template-columns: 1fr 72px;
+      gap: 0.45rem;
       margin: 0.45rem 0 0.55rem;
+    }
+    .var-brand {
+      grid-column: 1 / -1;
     }
     .var-field {
       display: flex;
