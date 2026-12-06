@@ -28,7 +28,7 @@ from app.db.session import get_db
 from app.models import Order, Store, User, WalletTransaction
 from app.schemas.order import OrderResponse
 from app.schemas.store import StoreResponse
-from app.services import inventory_admin_service, supplier_service, whatsapp_order_service
+from app.services import enterprise_ops_service, inventory_admin_service, supplier_service, whatsapp_order_service
 from app.services.notification_manager import notification_manager
 from app.services.order_service import _to_order_response
 from app.services.whatsapp_service import WhatsAppService
@@ -213,7 +213,17 @@ async def upload_inventory_excel(
     if not file.filename or not file.filename.lower().endswith((".xlsx", ".xlsm")):
         raise AppError("Please upload a valid .xlsx Excel file.", code="INVALID_FILE_TYPE")
     data = await file.read()
-    return inventory_admin_service.process_excel_upload(db, store_id, data, settings)
+    res = inventory_admin_service.process_excel_upload(db, store_id, data, settings)
+    enterprise_ops_service.record_audit_log(
+        db,
+        store_id=store_id,
+        user=current_user,
+        action_type="inventory_excel_upload",
+        entity_type="StoreInventory",
+        entity_id=file.filename,
+        details=f"Excel upload '{file.filename}': {res['refilled_count']} refilled, {res['created_count']} created.",
+    )
+    return res
 
 
 @router.post("/store-owner/inventory/upload-pdf")
@@ -227,7 +237,17 @@ async def upload_inventory_pdf(
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise AppError("Please upload a valid .pdf invoice file.", code="INVALID_FILE_TYPE")
     data = await file.read()
-    return inventory_admin_service.process_pdf_invoice_upload(db, store_id, data, settings)
+    res = inventory_admin_service.process_pdf_invoice_upload(db, store_id, data, settings)
+    enterprise_ops_service.record_audit_log(
+        db,
+        store_id=store_id,
+        user=current_user,
+        action_type="inventory_pdf_upload",
+        entity_type="StoreInventory",
+        entity_id=file.filename,
+        details=f"PDF upload '{file.filename}': {res['refilled_count']} refilled, {res['created_count']} created.",
+    )
+    return res
 
 
 @router.put("/store-owner/settings", response_model=StoreResponse)
@@ -285,7 +305,7 @@ def toggle_daily_item(
     settings: Settings = Depends(get_settings),
 ) -> dict:
     store_id = _require_store_owner(current_user)
-    return inventory_admin_service.toggle_daily_item(
+    res = inventory_admin_service.toggle_daily_item(
         db,
         store_id=store_id,
         product_id=product_id,
@@ -294,6 +314,16 @@ def toggle_daily_item(
         auto_reorder_quantity=payload.auto_reorder_quantity,
         settings=settings,
     )
+    enterprise_ops_service.record_audit_log(
+        db,
+        store_id=store_id,
+        user=current_user,
+        action_type="inventory_config_updated",
+        entity_type="StoreInventory",
+        entity_id=product_id,
+        details=f"Updated product #{product_id}: daily={res['is_daily_item']}, min_limit={res['min_stock_threshold']}, auto_order_qty={res['auto_reorder_quantity']}.",
+    )
+    return res
 
 
 @router.get("/store-owner/daily-reorder-queue")
@@ -359,9 +389,19 @@ def delete_purchase_order(
     db: Session = Depends(get_db),
 ) -> dict:
     store_id = _require_store_owner(current_user)
-    return inventory_admin_service.delete_supplier_purchase_order(
+    res = inventory_admin_service.delete_supplier_purchase_order(
         db, store_id=store_id, purchase_order_id=purchase_order_id, mode=mode
     )
+    enterprise_ops_service.record_audit_log(
+        db,
+        store_id=store_id,
+        user=current_user,
+        action_type=f"po_{mode}_deleted",
+        entity_type="SupplierPurchaseOrder",
+        entity_id=purchase_order_id,
+        details=f"Performed {mode} delete on Supplier PO #{purchase_order_id}.",
+    )
+    return res
 
 
 @router.get("/store-owner/suppliers")
@@ -668,4 +708,114 @@ def download_item_sales_excel(
         content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+class BatchCreateRequest(BaseModel):
+    product_id: int = Field(..., ge=1)
+    batch_number: str = Field(..., min_length=2, max_length=64)
+    quantity: int = Field(..., ge=1, le=10000)
+    expiry_date_utc: datetime
+
+
+class BatchDiscountRequest(BaseModel):
+    discount_pct: Decimal = Field(default=Decimal("20.00"), ge=Decimal("1.00"), le=Decimal("90.00"))
+
+
+@router.get("/store-owner/inventory/paged")
+def get_store_owner_inventory_paged(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=200),
+    search: str | None = Query(default=None),
+    filter_mode: str = Query(default="all", pattern="^(all|daily|low)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return enterprise_ops_service.get_paged_store_inventory(
+        db,
+        store_id=store_id,
+        settings=settings,
+        page=page,
+        page_size=page_size,
+        search=search,
+        filter_mode=filter_mode,
+    )
+
+
+@router.get("/store-owner/batches/expiring")
+def list_expiring_batches(
+    days: int = Query(default=5, ge=0, le=90),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    store_id = _require_store_owner(current_user)
+    return enterprise_ops_service.list_expiring_batches(db, store_id=store_id, days=days)
+
+
+@router.post("/store-owner/batches", status_code=status.HTTP_201_CREATED)
+def create_batch(
+    payload: BatchCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return enterprise_ops_service.create_batch(
+        db,
+        store_id=store_id,
+        product_id=payload.product_id,
+        batch_number=payload.batch_number,
+        quantity=payload.quantity,
+        expiry_date_utc=payload.expiry_date_utc,
+        user=current_user,
+    )
+
+
+@router.post("/store-owner/batches/{batch_id}/discount")
+def discount_batch(
+    batch_id: int,
+    payload: BatchDiscountRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return enterprise_ops_service.discount_batch(
+        db, store_id=store_id, batch_id=batch_id, discount_pct=payload.discount_pct, user=current_user
+    )
+
+
+@router.post("/store-owner/batches/{batch_id}/return")
+def return_batch(
+    batch_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return enterprise_ops_service.return_batch(db, store_id=store_id, batch_id=batch_id, user=current_user)
+
+
+@router.get("/store-owner/reports/profit-and-dead-stock")
+def get_profit_and_dead_stock_report(
+    days: int = Query(default=30, ge=1, le=365),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return enterprise_ops_service.get_profit_and_dead_stock_report(
+        db, store_id=store_id, settings=settings, days=days
+    )
+
+
+@router.get("/store-owner/audit-logs")
+def list_audit_logs(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return enterprise_ops_service.list_audit_logs(
+        db, store_id=store_id, page=page, page_size=page_size
     )

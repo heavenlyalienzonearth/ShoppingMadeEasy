@@ -360,6 +360,33 @@ def seed_database(db: Session) -> dict[str, int]:
             db.add(owner)
             created_counts["store_owners"] += 1
 
+    # Seed sample near-expiry perishable batches for FreshMart Indiranagar if none exist
+    from datetime import datetime, timedelta, timezone
+    from app.models import InventoryBatch
+
+    indiranagar = store_map.get("FreshMart Indiranagar")
+    if indiranagar and not db.scalar(select(InventoryBatch).where(InventoryBatch.StoreId == indiranagar.StoreId)):
+        now = datetime.now(timezone.utc)
+        perishable_targets = [
+            ("Milk", "BATCH-MLK-101", 12, 2),
+            ("Paneer", "BATCH-PNR-204", 8, 4),
+            ("Spinach", "BATCH-SPN-309", 10, 1),
+        ]
+        for p_type, b_num, qty, days_out in perishable_targets:
+            prod_match = next((p for _, _, p in product_entries if p.ProductType == p_type), None)
+            if prod_match:
+                db.add(
+                    InventoryBatch(
+                        StoreId=indiranagar.StoreId,
+                        ProductId=prod_match.ProductId,
+                        BatchNumber=b_num,
+                        Quantity=qty,
+                        RemainingQuantity=qty,
+                        ExpiryDateUtc=now + timedelta(days=days_out),
+                        Status="active",
+                    )
+                )
+
     db.commit()
     return created_counts
 

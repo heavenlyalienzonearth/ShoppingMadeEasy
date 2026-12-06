@@ -2,11 +2,14 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
+  ActivityAuditLogItem,
   DailyReorderQueueItem,
   DailyReorderQueueResponse,
+  InventoryBatchItem,
   InventoryUploadResult,
   ItemSalesReportResponse,
   PoPaymentType,
+  ProfitAndDeadStockReport,
   StoreInventoryItem,
   StoreOwnerInventorySummary,
   SupplierPurchaseOrder,
@@ -509,8 +512,174 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                 </tbody>
               </table>
             </div>
+            @if (pagedHasMore()) {
+              <div style="margin-top:0.75rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                <span class="sub" style="margin:0;">Showing {{ pagedProducts().length }} of {{ pagedTotal() }} SKUs (server-side lazy loading)</span>
+                <button type="button" class="btn btn-secondary btn-sm" [disabled]="loadingPaged()" (click)="loadNextInventoryPage()">
+                  {{ loadingPaged() ? 'Loading...' : 'Load More SKUs (+25)' }}
+                </button>
+              </div>
+            }
           </section>
         }
+
+        <section class="card">
+          <div class="grid-toolbar">
+            <div>
+              <h2>⏰ Perishable Batch &amp; Expiry Alerts (Next 5 Days)</h2>
+              <p class="sub grid-sub">
+                Track Milk, Paneer, and Produce batches expiring soon so you can discount or return them before wastage.
+              </p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" (click)="showAddBatch.set(!showAddBatch())">
+              {{ showAddBatch() ? 'Close' : '+ Add Batch' }}
+            </button>
+          </div>
+
+          @if (showAddBatch()) {
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:0.5rem; margin-bottom:0.85rem; padding:0.75rem; background:#f8fafc; border-radius:8px;">
+              <select class="form-control" [ngModel]="newBatchProductId()" (ngModelChange)="newBatchProductId.set(+$event)">
+                @for (prod of inventorySummary()?.available_products ?? []; track prod.product_id) {
+                  <option [value]="prod.product_id">{{ prod.brand_name }} — {{ prod.product_name }} ({{ prod.unit_of_measure }})</option>
+                }
+              </select>
+              <input type="text" class="form-control" placeholder="Batch # (e.g. B-105)" [ngModel]="newBatchNumber()" (ngModelChange)="newBatchNumber.set($event)" />
+              <input type="number" min="1" class="form-control" placeholder="Qty" [ngModel]="newBatchQty()" (ngModelChange)="newBatchQty.set(+$event)" />
+              <input type="date" class="form-control" [ngModel]="newBatchExpiry()" (ngModelChange)="newBatchExpiry.set($event)" />
+              <button type="button" class="btn btn-primary btn-sm" (click)="submitNewBatch()">Save Batch</button>
+            </div>
+          }
+
+          @if (expiringBatches().length === 0) {
+            <p class="sub">No active perishable batches expiring within the next 5 days.</p>
+          } @else {
+            <div class="table-wrap pro-table-wrap">
+              <table class="pro-table">
+                <thead>
+                  <tr>
+                    <th>Product &amp; Brand</th>
+                    <th>Batch #</th>
+                    <th class="num-col">Remaining</th>
+                    <th>Expiry</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (b of expiringBatches(); track b.batch_id) {
+                    <tr class="pro-row">
+                      <td><strong>{{ b.brand_name }} — {{ b.product_name }}</strong> ({{ b.unit_of_measure }})</td>
+                      <td><code>{{ b.batch_number }}</code></td>
+                      <td class="num-col">{{ b.remaining_quantity }}</td>
+                      <td>
+                        {{ b.expiry_date_utc | date:'mediumDate' }}
+                        @if (b.is_expired) {
+                          <span class="low-pill">Expired</span>
+                        } @else {
+                          <span class="low-pill">{{ b.days_until_expiry }}d left</span>
+                        }
+                      </td>
+                      <td><span class="cat-chip">{{ b.status }}@if (b.discount_pct > 0) { ({{ b.discount_pct }}% off) }</span></td>
+                      <td style="display:flex; gap:0.35rem; flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary btn-sm" (click)="applyBatchDiscount(b)">20% Clearance</button>
+                        <button type="button" class="btn btn-danger-outline btn-sm" (click)="markBatchReturned(b)">Return / Write-Off</button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </section>
+
+        @if (profitReport(); as pr) {
+          <section class="card">
+            <div class="section-head">
+              <div>
+                <h2>💰 Profit Margin, Dead-Stock &amp; Wastage Report ({{ pr.days }} Days)</h2>
+                <p class="sub">
+                  Compares Supplier Rate-Chart cost vs. Store Selling Price, slow-moving capital, and batch wastage cost.
+                </p>
+              </div>
+            </div>
+            <div style="display:flex; gap:0.75rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+              <span class="ok-pill">Realized Profit: <strong>{{ pr.currency_code }} {{ pr.total_realized_profit | number:'1.2-2' }}</strong></span>
+              <span class="cat-chip">Dead-Stock SKUs: <strong>{{ pr.dead_stock_count }}</strong> ({{ pr.currency_code }} {{ pr.dead_stock_capital | number:'1.2-2' }} tied up)</span>
+              <span class="low-pill">Wastage Cost: <strong>{{ pr.currency_code }} {{ pr.wastage_cost | number:'1.2-2' }}</strong> ({{ pr.wastage_units }} units)</span>
+            </div>
+
+            <div class="table-wrap pro-table-wrap">
+              <table class="pro-table">
+                <thead>
+                  <tr>
+                    <th>Top Margin Products</th>
+                    <th>Unit</th>
+                    <th class="num-col">Supplier Cost</th>
+                    <th class="num-col">Selling Price</th>
+                    <th class="num-col">Unit Profit</th>
+                    <th class="num-col">Margin %</th>
+                    <th class="num-col">Sold ({{ pr.days }}d)</th>
+                    <th class="num-col">Realized Profit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (m of pr.margin_items.slice(0, 12); track m.product_id) {
+                    <tr class="pro-row">
+                      <td><strong>{{ m.brand_name }} — {{ m.product_name }}</strong></td>
+                      <td>{{ m.unit_of_measure }}</td>
+                      <td class="num-col">{{ pr.currency_code }} {{ m.supplier_cost | number:'1.2-2' }}</td>
+                      <td class="num-col">{{ pr.currency_code }} {{ m.selling_price | number:'1.2-2' }}</td>
+                      <td class="num-col">{{ pr.currency_code }} {{ m.unit_profit | number:'1.2-2' }}</td>
+                      <td class="num-col"><span class="ok-pill">{{ m.margin_pct }}%</span></td>
+                      <td class="num-col">{{ m.units_sold }}</td>
+                      <td class="num-col price-cell">{{ pr.currency_code }} {{ m.realized_profit | number:'1.2-2' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+
+        <section class="card">
+          <div class="section-head">
+            <div>
+              <h2>📜 Activity Audit Log</h2>
+              <p class="sub">Tracks who changed stock, min limits, expiry discounts, or deleted Purchase Orders.</p>
+            </div>
+          </div>
+          @if (auditLogs().length === 0) {
+            <p class="sub">No activity recorded yet.</p>
+          } @else {
+            <div class="table-wrap pro-table-wrap">
+              <table class="pro-table">
+                <thead>
+                  <tr>
+                    <th>When (UTC)</th>
+                    <th>Actor</th>
+                    <th>Action</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (log of auditLogs(); track log.audit_log_id) {
+                    <tr class="pro-row">
+                      <td class="audit-cell">{{ log.created_at_utc | date:'short' }}</td>
+                      <td><strong>{{ log.user_name }}</strong><br /><small class="muted">{{ log.user_email }}</small></td>
+                      <td><span class="cat-chip">{{ log.action_type }}</span></td>
+                      <td>{{ log.details }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (auditHasMore()) {
+              <div style="margin-top:0.65rem; display:flex; justify-content:flex-end;">
+                <button type="button" class="btn btn-secondary btn-sm" (click)="loadMoreAuditLogs()">Load More Activity</button>
+              </div>
+            }
+          }
+        </section>
 
         @if (dailyQueue(); as dq) {
           <section class="card queue-card">
@@ -1237,6 +1406,21 @@ export class ProfileComponent implements OnInit {
   readonly uploadError = signal<string | null>(null);
   readonly salesPeriod = signal<'today' | '7d' | '30d' | 'all'>('all');
   readonly salesReport = signal<ItemSalesReportResponse | null>(null);
+  readonly expiringBatches = signal<InventoryBatchItem[]>([]);
+  readonly showAddBatch = signal(false);
+  readonly newBatchProductId = signal(1);
+  readonly newBatchNumber = signal('');
+  readonly newBatchQty = signal(10);
+  readonly newBatchExpiry = signal('');
+  readonly profitReport = signal<ProfitAndDeadStockReport | null>(null);
+  readonly auditLogs = signal<ActivityAuditLogItem[]>([]);
+  readonly auditPage = signal(1);
+  readonly auditHasMore = signal(false);
+  readonly pagedProducts = signal<StoreInventoryItem[]>([]);
+  readonly pagedTotal = signal(0);
+  readonly pagedPage = signal(1);
+  readonly pagedHasMore = signal(false);
+  readonly loadingPaged = signal(false);
 
   readonly minPct = () => this.config.config()?.wallet_pickup_min_pct ?? 0.2;
   readonly maxPct = () => this.config.config()?.wallet_pickup_max_pct ?? 1.0;
@@ -1268,12 +1452,107 @@ export class ProfileComponent implements OnInit {
       }
       if (user.role === 'store_owner') {
         this.loadInventory();
+        this.loadPagedInventory(true);
         this.loadPurchaseOrders();
         this.loadSuppliers();
         this.loadDailyQueue();
         this.loadItemSalesReport();
+        this.loadExpiringBatches();
+        this.loadProfitReport();
+        this.loadAuditLogs(true);
       }
     }
+  }
+
+  loadPagedInventory(reset = false): void {
+    const nextPage = reset ? 1 : this.pagedPage() + 1;
+    this.loadingPaged.set(true);
+    this.api
+      .getStoreOwnerInventoryPaged(nextPage, 25, this.inventorySearch(), this.inventoryFilter())
+      .subscribe({
+        next: (res) => {
+          this.pagedProducts.set(reset ? res.items : [...this.pagedProducts(), ...res.items]);
+          this.pagedTotal.set(res.total);
+          this.pagedPage.set(res.page);
+          this.pagedHasMore.set(res.has_more);
+          this.loadingPaged.set(false);
+        },
+        error: () => this.loadingPaged.set(false),
+      });
+  }
+
+  loadNextInventoryPage(): void {
+    this.loadPagedInventory(false);
+  }
+
+  loadExpiringBatches(): void {
+    this.api.getExpiringBatches(5).subscribe({
+      next: (list) => this.expiringBatches.set(list),
+    });
+  }
+
+  submitNewBatch(): void {
+    const pid = this.newBatchProductId();
+    const bNum = this.newBatchNumber().trim();
+    const exp = this.newBatchExpiry();
+    if (!pid || !bNum || !exp) return;
+    this.api
+      .createBatch({
+        product_id: pid,
+        batch_number: bNum,
+        quantity: this.newBatchQty(),
+        expiry_date_utc: new Date(exp).toISOString(),
+      })
+      .subscribe({
+        next: () => {
+          this.showAddBatch.set(false);
+          this.newBatchNumber.set('');
+          this.loadExpiringBatches();
+          this.loadAuditLogs(true);
+        },
+      });
+  }
+
+  applyBatchDiscount(b: InventoryBatchItem): void {
+    this.api.discountBatch(b.batch_id, 20).subscribe({
+      next: () => {
+        this.loadExpiringBatches();
+        this.loadInventory(true);
+        this.loadAuditLogs(true);
+      },
+    });
+  }
+
+  markBatchReturned(b: InventoryBatchItem): void {
+    this.api.returnBatch(b.batch_id).subscribe({
+      next: () => {
+        this.loadExpiringBatches();
+        this.loadInventory(true);
+        this.loadProfitReport();
+        this.loadAuditLogs(true);
+      },
+    });
+  }
+
+  loadProfitReport(): void {
+    this.api.getProfitAndDeadStockReport(30).subscribe({
+      next: (res) => this.profitReport.set(res),
+    });
+  }
+
+  loadAuditLogs(reset = false): void {
+    const page = reset ? 1 : this.auditPage() + 1;
+    this.api.getAuditLogs(page, 20).subscribe({
+      next: (res) => {
+        this.auditLogs.set(reset ? res.items : [...this.auditLogs(), ...res.items]);
+        this.auditPage.set(res.page);
+        this.auditHasMore.set(res.has_more);
+      },
+    });
+  }
+
+  loadMoreAuditLogs(): void {
+    this.loadAuditLogs(false);
   }
 
   setSalesPeriod(period: 'today' | '7d' | '30d' | 'all'): void {

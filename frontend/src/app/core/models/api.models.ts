@@ -488,3 +488,81 @@ export interface ItemSalesReportResponse {
   total_revenue: number;
   items: ItemSalesReportItem[];
 }
+
+export interface InventoryBatchItem {
+  batch_id: number;
+  store_id: number;
+  product_id: number;
+  product_name: string;
+  product_type: string;
+  brand_name: string;
+  unit_of_measure: string;
+  batch_number: string;
+  quantity: number;
+  remaining_quantity: number;
+  expiry_date_utc: string;
+  days_until_expiry: number;
+  is_expired: boolean;
+  status: string;
+  discount_pct: number;
+  created_at_utc: string;
+}
+
+export interface ProfitMarginItem {
+  product_id: number;
+  product_name: string;
+  product_type: string;
+  brand_name: string;
+  unit_of_measure: string;
+  selling_price: number;
+  supplier_cost: number;
+  unit_profit: number;
+  margin_pct: number;
+  units_sold: number;
+  realized_profit: number;
+  available_quantity: number;
+}
+
+export interface DeadStockItem extends ProfitMarginItem {
+  tied_up_capital: number;
+}
+
+export interface ProfitAndDeadStockReport {
+  store_id: number;
+  days: number;
+  currency_code: string;
+  total_realized_profit: number;
+  dead_stock_count: number;
+  dead_stock_capital: number;
+  wastage_units: number;
+  wastage_cost: number;
+  margin_items: ProfitMarginItem[];
+  dead_stock_items: DeadStockItem[];
+}
+
+export interface ActivityAuditLogItem {
+  audit_log_id: number;
+  user_name: string;
+  user_email: string;
+  action_type: string;
+  entity_type: string;
+  entity_id: string | null;
+  details: string;
+  created_at_utc: string;
+}
+
+export interface PagedAuditLogsResponse {
+  total: number;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+  items: ActivityAuditLogItem[];
+}
+
+export interface PagedInventoryResponse {
+  total: number;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+  items: StoreInventoryItem[];
+}

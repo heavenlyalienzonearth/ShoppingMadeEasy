@@ -84,3 +84,43 @@ class FavoriteProduct(Base):
     CreatedAtUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     product: Mapped["Product"] = relationship()
+
+
+class InventoryBatch(Base):
+    __tablename__ = "InventoryBatches"
+
+    BatchId: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    StoreId: Mapped[int] = mapped_column(
+        Integer, ForeignKey("Stores.StoreId", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ProductId: Mapped[int] = mapped_column(
+        Integer, ForeignKey("Products.ProductId", ondelete="CASCADE"), nullable=False, index=True
+    )
+    BatchNumber: Mapped[str] = mapped_column(String(64), nullable=False)
+    Quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    RemainingQuantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    ExpiryDateUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    Status: Mapped[str] = mapped_column(String(24), nullable=False, default="active", index=True)
+    DiscountPct: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("0.00"))
+    CreatedAtUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    product: Mapped["Product"] = relationship()
+
+
+class ActivityAuditLog(Base):
+    __tablename__ = "ActivityAuditLogs"
+
+    AuditLogId: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    StoreId: Mapped[int] = mapped_column(
+        Integer, ForeignKey("Stores.StoreId", ondelete="CASCADE"), nullable=False, index=True
+    )
+    UserId: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("Users.UserId"), nullable=True, index=True
+    )
+    UserName: Mapped[str] = mapped_column(String(150), nullable=False)
+    UserEmail: Mapped[str] = mapped_column(String(255), nullable=False)
+    ActionType: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    EntityType: Mapped[str] = mapped_column(String(64), nullable=False)
+    EntityId: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    Details: Mapped[str] = mapped_column(String(1000), nullable=False)
+    CreatedAtUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, index=True)

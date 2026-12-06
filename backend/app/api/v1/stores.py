@@ -71,6 +71,31 @@ def get_store_inventory(
     )
 
 
+@router.get("/stores/{store_id}/inventory/paged")
+def get_store_inventory_paged(
+    store_id: int,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=24, ge=1, le=200),
+    search: str | None = Query(default=None),
+    category_id: int | None = Query(default=None),
+    _current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    from app.services import enterprise_ops_service
+
+    store_service.get_store(db, store_id)
+    return enterprise_ops_service.get_paged_store_inventory(
+        db,
+        store_id=store_id,
+        settings=settings,
+        page=page,
+        page_size=page_size,
+        search=search,
+        category_id=category_id,
+    )
+
+
 @router.get("/products/{product_id}/nearby-stores", response_model=NearbyStoresResponse)
 def get_nearby_stores(
     product_id: int,

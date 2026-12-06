@@ -7,6 +7,7 @@ import {
   DailyReorderQueueResponse,
   DashboardData,
   FavoriteProductItem,
+  InventoryBatchItem,
   InventoryUploadResult,
   ItemSalesReportResponse,
   MonthlySpendingResponse,
@@ -14,8 +15,11 @@ import {
   Order,
   OrderItemInput,
   OrderSummary,
+  PagedAuditLogsResponse,
+  PagedInventoryResponse,
   ProductSearchItem,
   ProductStoreComparison,
+  ProfitAndDeadStockReport,
   Store,
   StoreInventoryItem,
   StoreOwnerInventorySummary,
@@ -274,6 +278,70 @@ export class GroceryApiService {
   downloadCustomerTaxInvoicePdf(orderId: number): Observable<Blob> {
     return this.http.get(`${this.base}/orders/${orderId}/tax-invoice`, {
       responseType: 'blob',
+    });
+  }
+
+  getStoreInventoryPaged(
+    storeId: number,
+    page = 1,
+    pageSize = 24,
+    search?: string,
+    categoryId?: number | null
+  ): Observable<PagedInventoryResponse> {
+    let params = new HttpParams().set('page', page).set('page_size', pageSize);
+    if (search?.trim()) params = params.set('search', search.trim());
+    if (categoryId != null) params = params.set('category_id', categoryId);
+    return this.http.get<PagedInventoryResponse>(`${this.base}/stores/${storeId}/inventory/paged`, { params });
+  }
+
+  getStoreOwnerInventoryPaged(
+    page = 1,
+    pageSize = 25,
+    search?: string,
+    filterMode: 'all' | 'daily' | 'low' = 'all'
+  ): Observable<PagedInventoryResponse> {
+    let params = new HttpParams()
+      .set('page', page)
+      .set('page_size', pageSize)
+      .set('filter_mode', filterMode);
+    if (search?.trim()) params = params.set('search', search.trim());
+    return this.http.get<PagedInventoryResponse>(`${this.base}/store-owner/inventory/paged`, { params });
+  }
+
+  getExpiringBatches(days = 5): Observable<InventoryBatchItem[]> {
+    return this.http.get<InventoryBatchItem[]>(`${this.base}/store-owner/batches/expiring`, {
+      params: new HttpParams().set('days', days),
+    });
+  }
+
+  createBatch(payload: {
+    product_id: number;
+    batch_number: string;
+    quantity: number;
+    expiry_date_utc: string;
+  }): Observable<InventoryBatchItem> {
+    return this.http.post<InventoryBatchItem>(`${this.base}/store-owner/batches`, payload);
+  }
+
+  discountBatch(batchId: number, discountPct = 20): Observable<InventoryBatchItem> {
+    return this.http.post<InventoryBatchItem>(`${this.base}/store-owner/batches/${batchId}/discount`, {
+      discount_pct: discountPct,
+    });
+  }
+
+  returnBatch(batchId: number): Observable<InventoryBatchItem> {
+    return this.http.post<InventoryBatchItem>(`${this.base}/store-owner/batches/${batchId}/return`, {});
+  }
+
+  getProfitAndDeadStockReport(days = 30): Observable<ProfitAndDeadStockReport> {
+    return this.http.get<ProfitAndDeadStockReport>(`${this.base}/store-owner/reports/profit-and-dead-stock`, {
+      params: new HttpParams().set('days', days),
+    });
+  }
+
+  getAuditLogs(page = 1, pageSize = 20): Observable<PagedAuditLogsResponse> {
+    return this.http.get<PagedAuditLogsResponse>(`${this.base}/store-owner/audit-logs`, {
+      params: new HttpParams().set('page', page).set('page_size', pageSize),
     });
   }
 
