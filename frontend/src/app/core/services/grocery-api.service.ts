@@ -271,6 +271,12 @@ export class GroceryApiService {
     });
   }
 
+  downloadCustomerTaxInvoicePdf(orderId: number): Observable<Blob> {
+    return this.http.get(`${this.base}/orders/${orderId}/tax-invoice`, {
+      responseType: 'blob',
+    });
+  }
+
   verifyGreenTravel(orderId: number, approved: boolean): Observable<Order> {
     return this.http.post<Order>(`${this.base}/store-owner/orders/${orderId}/verify-green-travel`, {
       approved,

@@ -30,6 +30,7 @@ class Store(Base):
     SupplierEmail: Mapped[str | None] = mapped_column(String(255), nullable=True)
     WhatsAppNumber: Mapped[str | None] = mapped_column(String(24), nullable=True)
     WhatsAppPhoneNumberId: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    Gstin: Mapped[str | None] = mapped_column(String(20), nullable=True)
     IsActive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     CreatedAtUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     UpdatedAtUtc: Mapped[datetime] = mapped_column(

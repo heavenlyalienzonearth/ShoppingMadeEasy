@@ -234,14 +234,40 @@ def seed_database(db: Session) -> dict[str, int]:
             created_counts["categories"] += 1
         category_map[name] = cat
 
+    store_gstins = {
+        "FreshMart Indiranagar": "29AABCF1001A1Z5",
+        "DailyHarvest Domlur": "29AABCD2002B1Z3",
+        "GreenBasket Ulsoor": "29AABCG3003C1Z1",
+        "UrbanPantry Koramangala": "29AABCU4004D1Z9",
+        "MetroFresh Whitefield": "29AABCM5005E1Z7",
+    }
+    hsn_by_type = {
+        "Spinach": "07099990",
+        "Avocados": "08044000",
+        "Tomatoes": "07020000",
+        "Milk": "04011000",
+        "Paneer": "04061000",
+        "Eggs": "04072100",
+        "Rice": "10063020",
+        "Groundnut Oil": "15089091",
+        "Atta": "11010000",
+        "Bread": "19059090",
+        "Oats": "11041200",
+        "Coffee": "09012190",
+        "Orange Juice": "20091900",
+        "Almonds": "08021200",
+    }
+
     store_map: dict[str, Store] = {}
     for store_data in SEED_STORES:
         store = db.scalar(select(Store).where(Store.StoreName == store_data["StoreName"]))
         if not store:
-            store = Store(**store_data, IsActive=True)
+            store = Store(**store_data, Gstin=store_gstins.get(store_data["StoreName"]), IsActive=True)
             db.add(store)
             db.flush()
             created_counts["stores"] += 1
+        elif not store.Gstin:
+            store.Gstin = store_gstins.get(store.StoreName)
         store_map[store.StoreName] = store
 
     product_entries: list[tuple[str, Decimal, Product]] = []
@@ -274,14 +300,18 @@ def seed_database(db: Session) -> dict[str, int]:
                 Description=desc,
                 CategoryId=category_map[cat_name].CategoryId,
                 UnitOfMeasure=unit,
+                HsnCode=hsn_by_type.get(prod_type, "21069099"),
                 ImageReference=img,
                 IsActive=True,
             )
             db.add(prod)
             db.flush()
             created_counts["products"] += 1
-        elif not prod.ProductType or prod.ProductType == prod.ProductName:
-            prod.ProductType = prod_type
+        else:
+            if not prod.ProductType or prod.ProductType == prod.ProductName:
+                prod.ProductType = prod_type
+            if not prod.HsnCode or prod.HsnCode == "21069099":
+                prod.HsnCode = hsn_by_type.get(prod_type, "21069099")
         product_entries.append((name, base_price, prod))
 
     idx = 0

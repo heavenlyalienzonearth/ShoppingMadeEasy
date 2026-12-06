@@ -100,22 +100,27 @@ def generate_supplier_invoice_pdf(
     pdf.set_auto_page_break(auto=True, margin=15)
 
     pdf.set_font("Helvetica", "B", 16)
-    pdf.cell(0, 10, f"{settings.APP_NAME} - Supplier Restock Invoice", ln=True)
+    pdf.cell(0, 10, f"{settings.APP_NAME} - Supplier Restock Tax Invoice (GST)", ln=True)
     pdf.set_font("Helvetica", "", 10)
     pdf.cell(0, 6, f"Invoice Ref: {invoice_ref}   |   Date (UTC): {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M')}", ln=True)
     pdf.cell(0, 6, f"Store: {store.StoreName} ({store.Area}, {store.City})", ln=True)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(0, 6, f"Store GSTIN: {store.Gstin or '29AABCG1234F1Z5'}", ln=True)
+    pdf.set_font("Helvetica", "", 10)
     pdf.cell(0, 6, f"Supplier: {supplier_name}", ln=True)
     pdf.ln(5)
 
-    # Table header
-    pdf.set_font("Helvetica", "B", 9)
+    # Table header (190mm total)
+    pdf.set_font("Helvetica", "B", 8)
     pdf.set_fill_color(230, 244, 237)
-    pdf.cell(68, 8, "Product / Brand", border=1, fill=True)
-    pdf.cell(24, 8, "Unit", border=1, fill=True)
-    pdf.cell(22, 8, "In Stock", border=1, align="R", fill=True)
-    pdf.cell(22, 8, "Order Qty", border=1, align="R", fill=True)
-    pdf.cell(26, 8, "Unit Price", border=1, align="R", fill=True)
-    pdf.cell(28, 8, "Line Total", border=1, align="R", fill=True, ln=True)
+    pdf.cell(54, 8, "Product / Brand", border=1, fill=True)
+    pdf.cell(18, 8, "HSN", border=1, align="C", fill=True)
+    pdf.cell(18, 8, "Unit", border=1, fill=True)
+    pdf.cell(14, 8, "Qty", border=1, align="R", fill=True)
+    pdf.cell(22, 8, "Rate", border=1, align="R", fill=True)
+    pdf.cell(20, 8, "CGST", border=1, align="R", fill=True)
+    pdf.cell(20, 8, "SGST", border=1, align="R", fill=True)
+    pdf.cell(24, 8, "Line Total", border=1, align="R", fill=True, ln=True)
 
     # Group items by ProductType
     grouped_rows: dict[str, list[tuple[StoreInventory, int]]] = {}
@@ -130,31 +135,48 @@ def generate_supplier_invoice_pdf(
         p_type = inv.product.ProductType or inv.product.ProductName
         grouped_rows.setdefault(p_type, []).append((inv, qty))
 
-    grand_total = Decimal("0.00")
+    taxable_subtotal = Decimal("0.00")
+    cgst_total = Decimal("0.00")
+    sgst_total = Decimal("0.00")
     for p_type, entries in grouped_rows.items():
-        pdf.set_font("Helvetica", "B", 9)
+        pdf.set_font("Helvetica", "B", 8)
         pdf.set_fill_color(241, 245, 249)
         pdf.cell(190, 7, f"  {p_type} ({len(entries)} {'variant' if len(entries) == 1 else 'variants'})", border=1, fill=True, ln=True)
 
-        pdf.set_font("Helvetica", "", 9)
+        pdf.set_font("Helvetica", "", 8)
         for inv, qty in entries:
             unit_price = _quantize(inv.UnitPrice)
-            line_total = _quantize(unit_price * qty)
-            grand_total += line_total
+            taxable_val = _quantize(unit_price * qty)
+            gst_pct = inv.product.GstRatePct if inv.product.GstRatePct is not None else Decimal("5.00")
+            line_tax = _quantize(taxable_val * (gst_pct / Decimal("100")))
+            line_cgst = _quantize(line_tax / Decimal("2"))
+            line_sgst = _quantize(line_tax - line_cgst)
+            line_total = _quantize(taxable_val + line_cgst + line_sgst)
+
+            taxable_subtotal += taxable_val
+            cgst_total += line_cgst
+            sgst_total += line_sgst
 
             brand = inv.product.BrandName or "Standard"
-            name = f"{brand} - {inv.product.ProductName}"[:34]
-            unit = inv.product.UnitOfMeasure[:12]
-            pdf.cell(68, 7, name, border=1)
-            pdf.cell(24, 7, unit, border=1)
-            pdf.cell(22, 7, str(inv.AvailableQuantity), border=1, align="R")
-            pdf.cell(22, 7, str(qty), border=1, align="R")
-            pdf.cell(26, 7, f"{settings.ORDER_CURRENCY} {unit_price:.2f}", border=1, align="R")
-            pdf.cell(28, 7, f"{settings.ORDER_CURRENCY} {line_total:.2f}", border=1, align="R", ln=True)
+            name = f"{brand} - {inv.product.ProductName}".replace("\u2014", "-").encode("latin-1", "replace").decode("latin-1")[:28]
+            hsn = (inv.product.HsnCode or "21069099")[:10]
+            unit = inv.product.UnitOfMeasure[:10]
+            pdf.cell(54, 7, name, border=1)
+            pdf.cell(18, 7, hsn, border=1, align="C")
+            pdf.cell(18, 7, unit, border=1)
+            pdf.cell(14, 7, str(qty), border=1, align="R")
+            pdf.cell(22, 7, f"{unit_price:.2f}", border=1, align="R")
+            pdf.cell(20, 7, f"{line_cgst:.2f}", border=1, align="R")
+            pdf.cell(20, 7, f"{line_sgst:.2f}", border=1, align="R")
+            pdf.cell(24, 7, f"{settings.ORDER_CURRENCY} {line_total:.2f}", border=1, align="R", ln=True)
 
+    grand_total = _quantize(taxable_subtotal + cgst_total + sgst_total)
     pdf.ln(3)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 6, f"Taxable Subtotal: {settings.ORDER_CURRENCY} {taxable_subtotal:.2f}", align="R", ln=True)
+    pdf.cell(0, 6, f"CGST Total: {settings.ORDER_CURRENCY} {cgst_total:.2f}   |   SGST Total: {settings.ORDER_CURRENCY} {sgst_total:.2f}", align="R", ln=True)
     pdf.set_font("Helvetica", "B", 11)
-    pdf.cell(0, 8, f"Estimated Invoice Total: {settings.ORDER_CURRENCY} {grand_total:.2f}", align="R", ln=True)
+    pdf.cell(0, 8, f"Estimated Invoice Total (incl. GST): {settings.ORDER_CURRENCY} {grand_total:.2f}", align="R", ln=True)
 
     return bytes(pdf.output()), f"{invoice_ref}.pdf"
 
@@ -495,6 +517,9 @@ def _to_po_dict(po: SupplierPurchaseOrder) -> dict:
         "supplier_email": po.SupplierEmail,
         "status": po.Status,
         "currency_code": po.CurrencyCode,
+        "store_gstin": po.StoreGstinSnapshot,
+        "cgst_total": float(po.CgstTotal),
+        "sgst_total": float(po.SgstTotal),
         "total_amount": float(po.TotalAmount),
         "is_auto_generated": po.IsAutoGenerated,
         "email_sent_at_utc": _as_utc(po.EmailSentAtUtc),
@@ -509,6 +534,10 @@ def _to_po_dict(po: SupplierPurchaseOrder) -> dict:
                 "product_id": i.ProductId,
                 "product_name": i.ProductNameSnapshot,
                 "unit_of_measure": i.UnitOfMeasureSnapshot,
+                "hsn_code": i.HsnCodeSnapshot,
+                "gst_rate_pct": float(i.GstRatePctSnapshot),
+                "cgst_amount": float(i.CgstAmount),
+                "sgst_amount": float(i.SgstAmount),
                 "order_quantity": i.OrderQuantity,
                 "unit_price": float(i.UnitPriceSnapshot),
                 "line_total": float(i.LineTotal),
@@ -620,11 +649,20 @@ def check_and_trigger_auto_reorder(
     total_amount = Decimal("0.00")
     pdf_req_items: list[dict] = []
 
+    cgst_total = Decimal("0.00")
+    sgst_total = Decimal("0.00")
     for inv in to_order:
         reorder_qty = inv.AutoReorderQuantity
         unit_price = _quantize(inv.UnitPrice)
-        line_total = _quantize(unit_price * reorder_qty)
+        taxable_val = _quantize(unit_price * reorder_qty)
+        gst_pct = inv.product.GstRatePct if inv.product.GstRatePct is not None else Decimal("5.00")
+        line_tax = _quantize(taxable_val * (gst_pct / Decimal("100")))
+        line_cgst = _quantize(line_tax / Decimal("2"))
+        line_sgst = _quantize(line_tax - line_cgst)
+        line_total = _quantize(taxable_val + line_cgst + line_sgst)
         total_amount += line_total
+        cgst_total += line_cgst
+        sgst_total += line_sgst
         po_items.append(
             SupplierPurchaseOrderItem(
                 ProductId=inv.ProductId,
@@ -632,6 +670,10 @@ def check_and_trigger_auto_reorder(
                 UnitOfMeasureSnapshot=inv.product.UnitOfMeasure,
                 OrderQuantity=reorder_qty,
                 UnitPriceSnapshot=unit_price,
+                HsnCodeSnapshot=inv.product.HsnCode or "21069099",
+                GstRatePctSnapshot=gst_pct,
+                CgstAmount=line_cgst,
+                SgstAmount=line_sgst,
                 LineTotal=line_total,
             )
         )
@@ -652,6 +694,9 @@ def check_and_trigger_auto_reorder(
         SupplierEmail=store.SupplierEmail,
         Status="email_sent",
         CurrencyCode=settings.ORDER_CURRENCY,
+        StoreGstinSnapshot=store.Gstin,
+        CgstTotal=_quantize(cgst_total),
+        SgstTotal=_quantize(sgst_total),
         TotalAmount=_quantize(total_amount),
         IsAutoGenerated=True,
         EmailSentAtUtc=now,

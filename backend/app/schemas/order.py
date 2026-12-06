@@ -35,6 +35,10 @@ class OrderItemResponse(BaseModel):
     unit_of_measure_snapshot: str
     quantity: int
     unit_price_snapshot: Decimal
+    hsn_code_snapshot: str = "21069099"
+    gst_rate_pct_snapshot: Decimal = Decimal("5.00")
+    cgst_amount: Decimal = Decimal("0.00")
+    sgst_amount: Decimal = Decimal("0.00")
     line_total: Decimal
     notes: str | None
 
@@ -45,11 +49,14 @@ class OrderResponse(BaseModel):
     user_id: int
     store_id: int
     store_name: str
+    store_gstin: str | None = None
     status: str
     currency_code: str
     subtotal: Decimal
     discount_total: Decimal
     tax_total: Decimal
+    cgst_total: Decimal = Decimal("0.00")
+    sgst_total: Decimal = Decimal("0.00")
     grand_total: Decimal
     fulfillment_type: str = "delivery"
     travel_mode: str = "standard"

@@ -37,7 +37,9 @@ import { PickupReminderModalComponent } from '../../shared/components/pickup-rem
             <div>
               <h1>{{ o.order_reference }}</h1>
               <p class="meta">
-                Store: <strong>{{ o.store_name }}</strong> · Placed: {{ o.created_at_utc | date:'medium' }}
+                Store: <strong>{{ o.store_name }}</strong>
+                @if (o.store_gstin) { · GSTIN: <strong>{{ o.store_gstin }}</strong> }
+                · Placed: {{ o.created_at_utc | date:'medium' }}
                 @if (o.scheduled_delivery_at_utc) {
                   · Scheduled Delivery: <strong>{{ o.scheduled_delivery_at_utc | date:'medium' }}</strong>
                 }
@@ -51,6 +53,7 @@ import { PickupReminderModalComponent } from '../../shared/components/pickup-rem
               <thead>
                 <tr>
                   <th>Product</th>
+                  <th>HSN</th>
                   <th>Unit</th>
                   <th>Unit Price</th>
                   <th>Quantity</th>
@@ -61,6 +64,7 @@ import { PickupReminderModalComponent } from '../../shared/components/pickup-rem
                 @for (item of editableItems(); track item.product_id) {
                   <tr>
                     <td>{{ item.product_name }}</td>
+                    <td>{{ item.hsn }}</td>
                     <td>{{ item.unit }}</td>
                     <td>{{ o.currency_code }} {{ item.unit_price | number:'1.2-2' }}</td>
                     <td>
@@ -84,11 +88,16 @@ import { PickupReminderModalComponent } from '../../shared/components/pickup-rem
           <div class="summary-footer">
             <div class="totals-box">
               <div><span>Subtotal</span><strong>{{ o.currency_code }} {{ o.subtotal | number:'1.2-2' }}</strong></div>
-              <div><span>Tax</span><strong>{{ o.currency_code }} {{ o.tax_total | number:'1.2-2' }}</strong></div>
+              <div><span>CGST (2.5%)</span><strong>{{ o.currency_code }} {{ (o.cgst_total ?? o.tax_total / 2) | number:'1.2-2' }}</strong></div>
+              <div><span>SGST (2.5%)</span><strong>{{ o.currency_code }} {{ (o.sgst_total ?? o.tax_total / 2) | number:'1.2-2' }}</strong></div>
+              <div><span>Total GST</span><strong>{{ o.currency_code }} {{ o.tax_total | number:'1.2-2' }}</strong></div>
               <div class="grand"><span>Grand Total</span><strong>{{ o.currency_code }} {{ o.grand_total | number:'1.2-2' }}</strong></div>
             </div>
 
             <div class="action-bar">
+              <button type="button" class="btn btn-secondary" (click)="downloadTaxInvoice(o)">
+                📄 Download GST Tax Invoice (PDF)
+              </button>
               @if (canEdit()) {
                 <button type="button" class="btn btn-primary" [disabled]="saving()" (click)="saveChanges(o.status)">
                   {{ saving() ? 'Saving...' : 'Save Changes' }}
@@ -166,7 +175,7 @@ export class OrderDetailComponent implements OnInit {
   readonly successMsg = signal<string | null>(null);
   readonly showDeleteConfirm = signal(false);
   readonly showLockedModal = signal(false);
-  readonly editableItems = signal<{ product_id: number; product_name: string; unit: string; unit_price: number; quantity: number }[]>([]);
+  readonly editableItems = signal<{ product_id: number; product_name: string; hsn: string; unit: string; unit_price: number; quantity: number }[]>([]);
 
   readonly canEdit = computed(() => {
     const o = this.order();
@@ -188,6 +197,7 @@ export class OrderDetailComponent implements OnInit {
           o.items.map((i) => ({
             product_id: i.product_id,
             product_name: i.product_name_snapshot,
+            hsn: i.hsn_code_snapshot ?? '21069099',
             unit: i.unit_of_measure_snapshot,
             unit_price: Number(i.unit_price_snapshot),
             quantity: i.quantity,
@@ -198,6 +208,22 @@ export class OrderDetailComponent implements OnInit {
       error: (err) => {
         this.loading.set(false);
         this.errorMsg.set(err?.error?.error?.message || 'Unable to load order.');
+      },
+    });
+  }
+
+  downloadTaxInvoice(o: Order): void {
+    this.api.downloadCustomerTaxInvoicePdf(o.order_id).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `tax_invoice_${o.order_reference}.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+      error: () => {
+        this.errorMsg.set('Unable to download GST Tax Invoice.');
       },
     });
   }

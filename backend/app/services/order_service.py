@@ -60,6 +60,10 @@ def _to_order_response(order: Order, cutoff_hours: int = 3) -> OrderResponse:
             unit_of_measure_snapshot=item.UnitOfMeasureSnapshot,
             quantity=item.Quantity,
             unit_price_snapshot=item.UnitPriceSnapshot,
+            hsn_code_snapshot=item.HsnCodeSnapshot,
+            gst_rate_pct_snapshot=item.GstRatePctSnapshot,
+            cgst_amount=item.CgstAmount,
+            sgst_amount=item.SgstAmount,
             line_total=item.LineTotal,
             notes=item.Notes,
         )
@@ -71,11 +75,14 @@ def _to_order_response(order: Order, cutoff_hours: int = 3) -> OrderResponse:
         user_id=order.UserId,
         store_id=order.StoreId,
         store_name=order.store.StoreName,
+        store_gstin=order.store.Gstin,
         status=order.Status,
         currency_code=order.CurrencyCode,
         subtotal=order.Subtotal,
         discount_total=order.DiscountTotal,
         tax_total=order.TaxTotal,
+        cgst_total=order.CgstTotal,
+        sgst_total=order.SgstTotal,
         grand_total=order.GrandTotal,
         fulfillment_type=order.FulfillmentType,
         travel_mode=order.TravelMode,
@@ -182,6 +189,10 @@ def _build_validated_items(
         unit_price = _quantize(inv.UnitPrice)
         line_total = _quantize(unit_price * qty)
         subtotal += line_total
+        item_gst_pct = inv.product.GstRatePct if inv.product.GstRatePct is not None else Decimal("5.00")
+        line_tax = _quantize(line_total * (item_gst_pct / Decimal("100")))
+        line_cgst = _quantize(line_tax / Decimal("2"))
+        line_sgst = _quantize(line_tax - line_cgst)
         order_items.append(
             OrderItem(
                 ProductId=pid,
@@ -193,6 +204,10 @@ def _build_validated_items(
                 UnitOfMeasureSnapshot=inv.product.UnitOfMeasure,
                 Quantity=qty,
                 UnitPriceSnapshot=unit_price,
+                HsnCodeSnapshot=inv.product.HsnCode or "21069099",
+                GstRatePctSnapshot=item_gst_pct,
+                CgstAmount=line_cgst,
+                SgstAmount=line_sgst,
                 LineTotal=line_total,
                 Notes=notes.strip() if notes else None,
             )
@@ -269,6 +284,8 @@ def create_order(
                 green_bonus = _quantize((total_before_wallet * green_pct) / Decimal("100"))
                 green_status = "pending_verification"
 
+        cgst_total = _quantize(tax_total / Decimal("2"))
+        sgst_total = _quantize(tax_total - cgst_total)
         order = Order(
             OrderReference=_generate_order_reference(),
             UserId=user.UserId,
@@ -278,6 +295,8 @@ def create_order(
             Subtotal=subtotal,
             DiscountTotal=wallet_used,
             TaxTotal=tax_total,
+            CgstTotal=cgst_total,
+            SgstTotal=sgst_total,
             GrandTotal=grand_total,
             FulfillmentType=fulfillment_type,
             TravelMode=travel_mode,
@@ -432,3 +451,80 @@ def duplicate_order(db: Session, order_id: int, user: User, settings: Settings) 
         raise
 
     return get_order_detail(db, new_order.OrderId, user)
+
+
+def generate_customer_tax_invoice_pdf(
+    db: Session,
+    order_id: int,
+    user: User,
+    settings: Settings,
+) -> tuple[bytes, str]:
+    from fpdf import FPDF
+
+    order = _get_owned_order(db, order_id, user)
+    store = order.store
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=15)
+
+    # Header Banner
+    pdf.set_fill_color(20, 83, 45)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 15)
+    pdf.cell(0, 12, f"  {settings.APP_NAME} - TAX INVOICE (GST)", fill=True, new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_text_color(15, 23, 42)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.ln(3)
+    pdf.cell(0, 6, f"Seller: {store.StoreName} ({store.Area}, {store.City})", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(0, 6, f"Store GSTIN: {store.Gstin or '29AABCG1234F1Z5'}", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 6, f"Invoice / Order Ref: {order.OrderReference}   |   Date (UTC): {_as_utc(order.CreatedAtUtc).strftime('%Y-%m-%d %H:%M')}", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"Customer: {user.FullName} ({user.Email})", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    # Table Header
+    pdf.set_fill_color(22, 101, 52)
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 8)
+    pdf.cell(56, 8, "Product & Brand", border=1, fill=True)
+    pdf.cell(20, 8, "HSN", border=1, fill=True, align="C")
+    pdf.cell(14, 8, "Qty", border=1, fill=True, align="R")
+    pdf.cell(24, 8, "Taxable Val", border=1, fill=True, align="R")
+    pdf.cell(16, 8, "GST %", border=1, fill=True, align="R")
+    pdf.cell(20, 8, "CGST", border=1, fill=True, align="R")
+    pdf.cell(20, 8, "SGST", border=1, fill=True, align="R")
+    pdf.cell(20, 8, "Total", border=1, fill=True, align="R", new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_text_color(15, 23, 42)
+    pdf.set_font("Helvetica", "", 8)
+    for it in order.items:
+        safe_name = it.ProductNameSnapshot.replace("\u2014", "-").encode("latin-1", "replace").decode("latin-1")[:28]
+        cgst = it.CgstAmount if it.CgstAmount > Decimal("0.00") else _quantize((it.LineTotal * Decimal("0.025")))
+        sgst = it.SgstAmount if it.SgstAmount > Decimal("0.00") else _quantize((it.LineTotal * Decimal("0.025")))
+        row_total = _quantize(it.LineTotal + cgst + sgst)
+        pdf.cell(56, 7, safe_name, border=1)
+        pdf.cell(20, 7, it.HsnCodeSnapshot or "21069099", border=1, align="C")
+        pdf.cell(14, 7, str(it.Quantity), border=1, align="R")
+        pdf.cell(24, 7, f"{order.CurrencyCode} {it.LineTotal:.2f}", border=1, align="R")
+        pdf.cell(16, 7, f"{it.GstRatePctSnapshot:.1f}%", border=1, align="R")
+        pdf.cell(20, 7, f"{cgst:.2f}", border=1, align="R")
+        pdf.cell(20, 7, f"{sgst:.2f}", border=1, align="R")
+        pdf.cell(20, 7, f"{row_total:.2f}", border=1, align="R", new_x="LMARGIN", new_y="NEXT")
+
+    cgst_tot = order.CgstTotal if order.CgstTotal > Decimal("0.00") else _quantize(order.TaxTotal / Decimal("2"))
+    sgst_tot = order.SgstTotal if order.SgstTotal > Decimal("0.00") else _quantize(order.TaxTotal - cgst_tot)
+
+    pdf.ln(4)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.cell(0, 6, f"Taxable Subtotal: {order.CurrencyCode} {order.Subtotal:.2f}", align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"CGST Total: {order.CurrencyCode} {cgst_tot:.2f}", align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, f"SGST Total: {order.CurrencyCode} {sgst_tot:.2f}", align="R", new_x="LMARGIN", new_y="NEXT")
+    if order.DiscountTotal > Decimal("0.00"):
+        pdf.cell(0, 6, f"Wallet Discount: -{order.CurrencyCode} {order.DiscountTotal:.2f}", align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_font("Helvetica", "B", 11)
+    pdf.cell(0, 8, f"Grand Total: {order.CurrencyCode} {order.GrandTotal:.2f}", align="R", new_x="LMARGIN", new_y="NEXT")
+
+    return bytes(pdf.output()), f"tax_invoice_{order.OrderReference}.pdf"

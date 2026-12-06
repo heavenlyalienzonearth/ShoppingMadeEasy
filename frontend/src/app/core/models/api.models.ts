@@ -279,6 +279,10 @@ export interface OrderItem {
   unit_of_measure_snapshot: string;
   quantity: number;
   unit_price_snapshot: number;
+  hsn_code_snapshot?: string;
+  gst_rate_pct_snapshot?: number;
+  cgst_amount?: number;
+  sgst_amount?: number;
   line_total: number;
   notes: string | null;
 }
@@ -289,11 +293,14 @@ export interface Order {
   user_id: number;
   store_id: number;
   store_name: string;
+  store_gstin?: string | null;
   status: string;
   currency_code: string;
   subtotal: number;
   discount_total: number;
   tax_total: number;
+  cgst_total?: number;
+  sgst_total?: number;
   grand_total: number;
   fulfillment_type: 'delivery' | 'pickup';
   travel_mode: 'standard' | 'walk_or_cycle';

@@ -76,6 +76,24 @@ def get_order(
     return order_service.get_order_detail(db, order_id, current_user)
 
 
+@router.get("/{order_id}/tax-invoice")
+def download_customer_tax_invoice(
+    order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    from fastapi import Response
+    pdf_bytes, filename = order_service.generate_customer_tax_invoice_pdf(
+        db, order_id=order_id, user=current_user, settings=settings
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.put("/{order_id}", response_model=OrderResponse)
 @router.patch("/{order_id}", response_model=OrderResponse)
 async def update_order(

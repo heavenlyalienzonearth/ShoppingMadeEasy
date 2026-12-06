@@ -36,6 +36,8 @@ class Product(Base):
         Integer, ForeignKey("ProductCategories.CategoryId"), nullable=False, index=True
     )
     UnitOfMeasure: Mapped[str] = mapped_column(String(40), nullable=False)
+    HsnCode: Mapped[str] = mapped_column(String(16), nullable=False, default="21069099")
+    GstRatePct: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("5.00"))
     ImageReference: Mapped[str | None] = mapped_column(String(500), nullable=True)
     IsSeasonal: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     IsActive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
