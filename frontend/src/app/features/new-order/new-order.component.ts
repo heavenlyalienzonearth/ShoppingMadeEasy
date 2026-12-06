@@ -94,7 +94,27 @@ interface ProductGroup {
         <div class="workspace-grid">
           <section class="card catalogue-panel">
             <div class="panel-head">
-              <h2>2. Browse Products at {{ activeStore.store_name }}</h2>
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                <h2>2. Browse Products at {{ activeStore.store_name }} ({{ inventory().length }} items)</h2>
+                <div class="category-chips" role="group" aria-label="Product display mode">
+                  <button
+                    type="button"
+                    class="chip"
+                    [class.active]="browseView() === 'grouped'"
+                    (click)="browseView.set('grouped')"
+                  >
+                    Grouped ({{ productGroups().length }})
+                  </button>
+                  <button
+                    type="button"
+                    class="chip"
+                    [class.active]="browseView() === 'all'"
+                    (click)="browseView.set('all')"
+                  >
+                    All Products ({{ inventory().length }})
+                  </button>
+                </div>
+              </div>
               <div class="filters-row">
                 <label for="product-search" class="sr-only">Search products</label>
                 <input
@@ -113,7 +133,7 @@ interface ProductGroup {
                   [class.active]="selectedCategoryId() === null && !favoritesOnly()"
                   (click)="selectedCategoryId.set(null); favoritesOnly.set(false); loadInventory()"
                 >
-                  All
+                  All ({{ totalStoreItemsCount() }})
                 </button>
                 <button
                   type="button"
@@ -130,7 +150,7 @@ interface ProductGroup {
                     [class.active]="selectedCategoryId() === cat.category_id"
                     (click)="selectedCategoryId.set(cat.category_id); loadInventory()"
                   >
-                    {{ cat.category_name }}
+                    {{ cat.category_name }} ({{ categoryCountMap()[cat.category_id] ?? 0 }})
                   </button>
                 }
               </div>
@@ -138,6 +158,50 @@ interface ProductGroup {
 
             @if (loadingInventory()) {
               <p>Loading store inventory...</p>
+            } @else if (browseView() === 'all') {
+              @if (flatFilteredItems().length === 0) {
+                <p class="muted">No products match your filter.</p>
+              } @else {
+                <div class="product-grid">
+                  @for (item of flatFilteredItems(); track item.product_id) {
+                    <article class="product-card" [class.out-of-stock]="!item.is_available">
+                      <div class="product-meta">
+                        <div class="card-top-meta">
+                          <span class="cat-label">{{ item.category_name }}</span>
+                          <button
+                            type="button"
+                            class="fav-btn"
+                            [class.is-fav]="isFavorited(item.product_id)"
+                            (click)="toggleFavorite(item.product_id)"
+                            title="Toggle favorite"
+                          >
+                            {{ isFavorited(item.product_id) ? '♥' : '♡' }}
+                          </button>
+                        </div>
+                        <h3>{{ item.brand_name || 'Standard' }} — {{ item.product_name }}</h3>
+                        <p class="unit">{{ item.unit_of_measure }}</p>
+                        <div class="price">{{ item.currency_code }} {{ item.unit_price | number:'1.2-2' }}</div>
+                      </div>
+
+                      @if (item.is_available) {
+                        <div class="stock-ok">In stock ({{ item.available_quantity }} available)</div>
+                        <div class="add-row">
+                          <button type="button" class="btn btn-primary btn-sm" (click)="cart.addItem(item, 1)">
+                            + Add to Cart
+                          </button>
+                        </div>
+                      } @else {
+                        <div class="stock-out">Unavailable at {{ activeStore.store_name }}</div>
+                        <div class="add-row">
+                          <button type="button" class="btn btn-secondary btn-sm" (click)="checkNearby(item)">
+                            Find Nearby Stores ({{ config.config()?.nearby_store_search_radius_km ?? 2 }} {{ config.config()?.store_distance_unit ?? 'km' }})
+                          </button>
+                        </div>
+                      }
+                    </article>
+                  }
+                </div>
+              }
             } @else if (productGroups().length === 0) {
               <p class="muted">No products match your filter.</p>
             } @else {
@@ -149,7 +213,7 @@ interface ProductGroup {
                         <div class="card-top-meta">
                           <span class="cat-label">{{ group.category_name }}</span>
                           <div style="display:flex; align-items:center; gap:0.35rem;">
-                            <span class="variant-pill">{{ group.variants.length }} {{ group.variants.length === 1 ? 'variant' : 'variants' }}</span>
+                            <span class="variant-pill">{{ group.brands.length }} {{ group.brands.length === 1 ? 'brand' : 'brands' }} · {{ group.variants.length }} {{ group.variants.length === 1 ? 'variant' : 'variants' }}</span>
                             <button
                               type="button"
                               class="fav-btn"
@@ -680,6 +744,28 @@ export class NewOrderComponent implements OnInit {
 
   readonly favoriteIds = signal<Set<number>>(new Set());
   readonly favoritesOnly = signal(false);
+  readonly browseView = signal<'grouped' | 'all'>('grouped');
+  readonly allStoreInventory = signal<StoreInventoryItem[]>([]);
+
+  readonly totalStoreItemsCount = computed(() =>
+    this.allStoreInventory().length > 0 ? this.allStoreInventory().length : this.inventory().length
+  );
+
+  readonly categoryCountMap = computed<Record<number, number>>(() => {
+    const source = this.allStoreInventory().length > 0 ? this.allStoreInventory() : this.inventory();
+    const counts: Record<number, number> = {};
+    for (const item of source) {
+      counts[item.category_id] = (counts[item.category_id] ?? 0) + 1;
+    }
+    return counts;
+  });
+
+  readonly flatFilteredItems = computed(() => {
+    const items = this.inventory();
+    if (!this.favoritesOnly()) return items;
+    const favs = this.favoriteIds();
+    return items.filter((i) => favs.has(i.product_id));
+  });
 
   readonly fulfillmentType = signal<'delivery' | 'pickup'>('delivery');
   readonly walkOrCycle = signal(false);
@@ -818,6 +904,13 @@ export class NewOrderComponent implements OnInit {
       .subscribe({
         next: (items) => {
           this.inventory.set(items);
+          if (!isFiltered) {
+            this.allStoreInventory.set(items);
+          } else if (this.allStoreInventory().length === 0) {
+            this.api.getStoreInventory(store.store_id).subscribe({
+              next: (full) => this.allStoreInventory.set(full),
+            });
+          }
           this.cart.reconcileWithInventory(items, isFiltered);
           this.loadingInventory.set(false);
         },
