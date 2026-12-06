@@ -92,6 +92,14 @@ class Settings(BaseSettings):
     IMAP_USE_SSL: bool = True
     SUPPLIER_RATE_UPDATE_INTERVAL_DAYS: int = Field(default=30, ge=1, le=365)
 
+    # WhatsApp Cloud API (Outbound notifications & Inbound ordering)
+    WHATSAPP_ENABLED: bool = False
+    WHATSAPP_PHONE_NUMBER_ID: str = ""
+    WHATSAPP_ACCESS_TOKEN: str = ""
+    WHATSAPP_VERIFY_TOKEN: str = "greenbasket-wa-verify"
+    WHATSAPP_APP_SECRET: str = ""
+    WHATSAPP_API_VERSION: str = "v21.0"
+
     # Store & nearby availability
     NEARBY_STORE_SEARCH_ENABLED: bool = True
     NEARBY_STORE_SEARCH_RADIUS_KM: float = Field(default=2.0, gt=0.0, le=500.0)

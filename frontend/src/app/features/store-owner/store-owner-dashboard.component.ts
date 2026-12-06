@@ -1,15 +1,15 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Order, SupplierRecord } from '../../core/models/api.models';
+import { Order, SupplierRecord, WhatsAppOrderRequest } from '../../core/models/api.models';
 import { AuthService } from '../../core/services/auth.service';
 import { GroceryApiService } from '../../core/services/grocery-api.service';
 import { StoreSoundService } from '../../core/services/store-sound.service';
 import { environment } from '../../../environments/environment';
 
 interface WsOrderEvent {
-  event: 'new_order' | 'order_updated' | 'order_cancelled';
-  data: Order;
+  event: 'new_order' | 'order_updated' | 'order_cancelled' | 'whatsapp_request';
+  data: Order | WhatsAppOrderRequest;
 }
 
 @Component({
@@ -136,6 +136,15 @@ interface WsOrderEvent {
         </button>
         <button
           type="button"
+          role="tab"
+          class="view-tab"
+          [class.active]="activeView() === 'whatsapp'"
+          (click)="activeView.set('whatsapp')"
+        >
+          💬 WhatsApp Requests ({{ whatsappRequests().length }})
+        </button>
+        <button
+          type="button"
           class="btn btn-secondary btn-sm print-all-btn"
           [disabled]="acceptedOrdersCount() === 0"
           (click)="printAcceptedOrders()"
@@ -145,8 +154,167 @@ interface WsOrderEvent {
         </button>
       </div>
 
+      @if (activeView() === 'whatsapp') {
+        <section class="card wa-section">
+          <div class="sec-header">
+            <div>
+              <h2>💬 WhatsApp Order Requests (All Incoming Messages)</h2>
+              <p class="sub">
+                Every incoming WhatsApp order is logged here irrespective of product availability or stock,
+                including sender mobile, address, received time, parsed items, and cancellation details.
+              </p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" (click)="showWaSimulator.set(!showWaSimulator())">
+              {{ showWaSimulator() ? 'Hide Test Simulator' : '+ Simulate WhatsApp Order' }}
+            </button>
+          </div>
+
+          @if (showWaSimulator()) {
+            <div class="wa-sim-box">
+              <div class="wa-sim-grid">
+                <input
+                  type="text"
+                  class="form-control"
+                  placeholder="Sender Mobile (e.g. +919876543210)"
+                  [ngModel]="waSimPhone()"
+                  (ngModelChange)="waSimPhone.set($event)"
+                />
+                <input
+                  type="text"
+                  class="form-control"
+                  placeholder="Sender Name (e.g. Priya)"
+                  [ngModel]="waSimName()"
+                  (ngModelChange)="waSimName.set($event)"
+                />
+                <input
+                  type="text"
+                  class="form-control"
+                  placeholder="Delivery Address"
+                  [ngModel]="waSimAddress()"
+                  (ngModelChange)="waSimAddress.set($event)"
+                />
+              </div>
+              <textarea
+                rows="4"
+                class="form-control"
+                placeholder="Paste WhatsApp message text..."
+                [ngModel]="waSimText()"
+                (ngModelChange)="waSimText.set($event)"
+              ></textarea>
+              <div class="wa-sim-actions">
+                <button type="button" class="btn btn-primary btn-sm" [disabled]="waSubmitting()" (click)="submitSimulatedWa()">
+                  {{ waSubmitting() ? 'Sending...' : 'Send Test WhatsApp Request' }}
+                </button>
+              </div>
+            </div>
+          }
+
+          @if (whatsappRequests().length === 0) {
+            <p class="empty-sec">No WhatsApp order requests received yet.</p>
+          } @else {
+            <div class="wa-table-wrap">
+              <table class="wa-table">
+                <thead>
+                  <tr>
+                    <th>Request &amp; Time</th>
+                    <th>Sender &amp; Address</th>
+                    <th>Raw Message &amp; Parsed Items</th>
+                    <th>Status / Cancellation</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (req of whatsappRequests(); track req.whatsapp_request_id) {
+                    <tr>
+                      <td>
+                        <div><strong>{{ req.request_reference }}</strong></div>
+                        <div class="wa-meta">{{ req.received_at_utc | date:'medium' }}</div>
+                        @if (req.order_id) {
+                          <div class="wa-meta">Order ID: #{{ req.order_id }}</div>
+                        }
+                      </td>
+                      <td>
+                        <div><strong>{{ req.sender_name || 'WhatsApp Customer' }}</strong></div>
+                        <div class="wa-meta">📱 {{ req.sender_phone }}</div>
+                        <div class="wa-meta">📍 {{ req.sender_address || 'Address not provided' }}</div>
+                      </td>
+                      <td>
+                        <pre class="wa-raw">{{ req.raw_message_text }}</pre>
+                        <ul class="wa-parsed-list">
+                          @for (it of req.parsed_items; track $index) {
+                            <li>
+                              <span>{{ it.quantity }}× {{ it.matched_brand ? it.matched_brand + ' — ' : '' }}{{ it.matched_product_name || it.item_name }} ({{ it.matched_unit || it.unit || 'unit' }})</span>
+                              @if (it.match_status === 'available') {
+                                <span class="wa-pill wa-ok">In Stock ({{ it.available_quantity }})</span>
+                              } @else if (it.match_status === 'out_of_stock') {
+                                <span class="wa-pill wa-warn">Out of Stock</span>
+                              } @else {
+                                <span class="wa-pill wa-miss">Not in Catalog</span>
+                              }
+                            </li>
+                          }
+                        </ul>
+                      </td>
+                      <td>
+                        <span class="badge" [class]="'badge-' + req.status">{{ req.status }}</span>
+                        @if (req.accepted_at_utc) {
+                          <div class="wa-meta">Accepted: {{ req.accepted_at_utc | date:'short' }}</div>
+                        }
+                        @if (req.status === 'cancelled') {
+                          <div class="wa-cancel-info">
+                            <div><strong>Cancelled By:</strong> {{ req.cancelled_by || 'store_owner' }}</div>
+                            <div><strong>Reason:</strong> {{ req.cancellation_reason }}</div>
+                            @if (req.cancelled_at_utc) {
+                              <div>{{ req.cancelled_at_utc | date:'short' }}</div>
+                            }
+                          </div>
+                        }
+                      </td>
+                      <td class="wa-actions">
+                        @if (req.status === 'received') {
+                          <button type="button" class="btn btn-primary btn-sm" (click)="acceptWaRequest(req)">
+                            Accept &amp; Create Order
+                          </button>
+                          <button type="button" class="btn btn-danger btn-sm" (click)="openCancelWaModal(req)">
+                            Cancel Request
+                          </button>
+                        } @else if (req.status === 'accepted') {
+                          <span class="wa-pill wa-ok">Converted to Order</span>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </section>
+
+        @if (cancellingWaRequest(); as cancelTarget) {
+          <div class="modal-backdrop" (click)="cancellingWaRequest.set(null)">
+            <div class="modal-card" (click)="$event.stopPropagation()">
+              <h3>Cancel WhatsApp Request {{ cancelTarget.request_reference }}</h3>
+              <p class="sub">Sender ({{ cancelTarget.sender_phone }}) will be notified of the reason.</p>
+              <textarea
+                rows="3"
+                class="form-control"
+                placeholder="Reason for cancellation (e.g. Requested items currently out of stock)..."
+                [ngModel]="waCancelReason()"
+                (ngModelChange)="waCancelReason.set($event)"
+              ></textarea>
+              <div class="modal-actions" style="margin-top: 0.75rem; display: flex; gap: 0.5rem; justify-content: flex-end;">
+                <button type="button" class="btn btn-secondary btn-sm" (click)="cancellingWaRequest.set(null)">Close</button>
+                <button type="button" class="btn btn-danger btn-sm" (click)="confirmCancelWa()">Confirm Cancel</button>
+              </div>
+            </div>
+          </div>
+        }
+      }
+
       @if (loading()) {
         <div class="card">Loading store orders...</div>
+      } @else if (activeView() === 'whatsapp') {
+        <!-- Rendered in WhatsApp Requests panel above -->
       } @else if (activeView() === 'dispatch') {
         <div class="dispatch-sections">
           @for (sec of dispatchSections(); track sec.key) {
@@ -497,6 +665,59 @@ interface WsOrderEvent {
     .promise-card h2 { margin: 0 0 0.35rem; font-size: 1.1rem; }
     .promise-grid { display: grid; grid-template-columns: 220px 1fr; gap: 1rem; margin-top: 0.75rem; }
     .promise-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+    .wa-section .sub { margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.88rem; }
+    .wa-sim-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.85rem;
+      margin: 0.85rem 0 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+    .wa-sim-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.5rem; }
+    .wa-sim-actions { display: flex; justify-content: flex-end; }
+    .wa-table-wrap { overflow-x: auto; margin-top: 0.75rem; }
+    .wa-table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+    .wa-table th, .wa-table td { border-bottom: 1px solid var(--border); padding: 0.65rem 0.6rem; text-align: left; vertical-align: top; }
+    .wa-table th { background: #f1f5f9; font-size: 0.78rem; text-transform: uppercase; color: var(--text-muted); }
+    .wa-meta { font-size: 0.78rem; color: var(--text-muted); margin-top: 0.15rem; }
+    .wa-raw {
+      margin: 0 0 0.4rem;
+      padding: 0.4rem 0.55rem;
+      background: #f1f5f9;
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+    }
+    .wa-parsed-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+    .wa-parsed-list li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; font-size: 0.8rem; }
+    .wa-pill { padding: 0.12rem 0.45rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+    .wa-ok { background: var(--primary-soft); color: var(--primary); }
+    .wa-warn { background: var(--warning-soft); color: #7c4a00; }
+    .wa-miss { background: #fee2e2; color: #991b1b; }
+    .wa-cancel-info { margin-top: 0.35rem; font-size: 0.78rem; color: #991b1b; }
+    .wa-actions { display: flex; flex-direction: column; gap: 0.35rem; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      z-index: 1000;
+    }
+    .modal-card {
+      background: #fff;
+      border-radius: 12px;
+      max-width: 460px;
+      width: 100%;
+      padding: 1.25rem 1.4rem;
+      box-shadow: 0 20px 45px rgba(15, 23, 42, 0.25);
+    }
     @keyframes pulseIn {
       from { transform: translateY(-6px); opacity: 0; }
       to { transform: translateY(0); opacity: 1; }
@@ -514,7 +735,16 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
   readonly wsConnected = signal(false);
   readonly latestAlert = signal<Order | null>(null);
   readonly highlightedOrderIds = signal<Set<number>>(new Set());
-  readonly activeView = signal<'all' | 'dispatch'>('all');
+  readonly activeView = signal<'all' | 'dispatch' | 'whatsapp'>('all');
+  readonly whatsappRequests = signal<WhatsAppOrderRequest[]>([]);
+  readonly showWaSimulator = signal(false);
+  readonly waSimPhone = signal('+919876543210');
+  readonly waSimName = signal('Ravi Kumar');
+  readonly waSimAddress = signal('12th Main, Indiranagar, Bengaluru');
+  readonly waSimText = signal('Send me Onion 2kg\nTomato 5 kg\nchilly powder -4 kg\nchecken -2 kg');
+  readonly waSubmitting = signal(false);
+  readonly cancellingWaRequest = signal<WhatsAppOrderRequest | null>(null);
+  readonly waCancelReason = signal('');
   readonly nowMs = signal(Date.now());
   readonly suppliers = signal<SupplierRecord[]>([]);
   readonly resolvingSupplier = signal<SupplierRecord | null>(null);
@@ -600,6 +830,7 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
     void this.sound.unlock();
     this.loadOrders();
     this.loadSuppliers();
+    this.loadWhatsAppRequests();
     this.connectWebSocket();
     // Refresh time-bucket placement every 30s so orders move automatically as delivery approaches
     this.tickTimer = setInterval(() => this.nowMs.set(Date.now()), 30000);
@@ -608,6 +839,85 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
   loadSuppliers(): void {
     this.api.getStoreSuppliers().subscribe({
       next: (list) => this.suppliers.set(list),
+    });
+  }
+
+  loadWhatsAppRequests(): void {
+    this.api.getWhatsAppRequests().subscribe({
+      next: (list) => this.whatsappRequests.set(list),
+    });
+  }
+
+  submitSimulatedWa(): void {
+    const raw = this.waSimText().trim();
+    const phone = this.waSimPhone().trim();
+    if (!raw || !phone) return;
+    this.waSubmitting.set(true);
+    this.errorMsg.set(null);
+    this.api
+      .simulateWhatsAppRequest({
+        sender_phone: phone,
+        sender_name: this.waSimName().trim() || undefined,
+        sender_address: this.waSimAddress().trim() || undefined,
+        raw_text: raw,
+      })
+      .subscribe({
+        next: (created) => {
+          this.waSubmitting.set(false);
+          this.showWaSimulator.set(false);
+          const rest = this.whatsappRequests().filter(
+            (r) => r.whatsapp_request_id !== created.whatsapp_request_id
+          );
+          this.whatsappRequests.set([created, ...rest]);
+        },
+        error: (err) => {
+          this.waSubmitting.set(false);
+          this.errorMsg.set(err?.error?.error?.message || 'Unable to log WhatsApp request.');
+        },
+      });
+  }
+
+  acceptWaRequest(req: WhatsAppOrderRequest): void {
+    this.errorMsg.set(null);
+    this.api.acceptWhatsAppRequest(req.whatsapp_request_id).subscribe({
+      next: (res) => {
+        this.whatsappRequests.set(
+          this.whatsappRequests().map((r) =>
+            r.whatsapp_request_id === req.whatsapp_request_id ? res.whatsapp_request : r
+          )
+        );
+        this.loadOrders();
+      },
+      error: (err) => {
+        this.errorMsg.set(err?.error?.error?.message || 'Unable to accept WhatsApp request.');
+      },
+    });
+  }
+
+  openCancelWaModal(req: WhatsAppOrderRequest): void {
+    this.waCancelReason.set('');
+    this.cancellingWaRequest.set(req);
+  }
+
+  confirmCancelWa(): void {
+    const target = this.cancellingWaRequest();
+    const reason = this.waCancelReason().trim();
+    if (!target || !reason) {
+      this.errorMsg.set('Please enter a cancellation reason.');
+      return;
+    }
+    this.api.cancelWhatsAppRequest(target.whatsapp_request_id, reason).subscribe({
+      next: (updated) => {
+        this.whatsappRequests.set(
+          this.whatsappRequests().map((r) =>
+            r.whatsapp_request_id === updated.whatsapp_request_id ? updated : r
+          )
+        );
+        this.cancellingWaRequest.set(null);
+      },
+      error: (err) => {
+        this.errorMsg.set(err?.error?.error?.message || 'Unable to cancel WhatsApp request.');
+      },
     });
   }
 
@@ -822,7 +1132,16 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
   }
 
   private handleWsEvent(msg: WsOrderEvent): void {
-    const incoming = msg.data;
+    if (msg.event === 'whatsapp_request') {
+      const req = msg.data as WhatsAppOrderRequest;
+      const existing = this.whatsappRequests().filter(
+        (r) => r.whatsapp_request_id !== req.whatsapp_request_id
+      );
+      this.whatsappRequests.set([req, ...existing]);
+      void this.sound.playBuzz();
+      return;
+    }
+    const incoming = msg.data as Order;
     if (msg.event === 'new_order') {
       const existing = this.orders().filter((o) => o.order_id !== incoming.order_id);
       this.orders.set([incoming, ...existing]);

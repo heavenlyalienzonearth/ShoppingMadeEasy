@@ -25,6 +25,8 @@ class User(Base):
         Integer, ForeignKey("Stores.StoreId"), nullable=True, index=True
     )
     Timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    PhoneNumber: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    WhatsAppOptIn: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     WalletBalance: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=Decimal("0.00"))
     IsActive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     CreatedAtUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)

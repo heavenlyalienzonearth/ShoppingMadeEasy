@@ -106,7 +106,12 @@ export class AuthService {
     return this.http.post<{ message: string }>(`${environment.apiBaseUrl}/auth/reset-password`, payload);
   }
 
-  updateProfile(payload: { full_name: string; timezone?: string }): Observable<User> {
+  updateProfile(payload: {
+    full_name: string;
+    timezone?: string;
+    phone_number?: string;
+    whatsapp_opt_in?: boolean;
+  }): Observable<User> {
     return this.http
       .put<User>(`${environment.apiBaseUrl}/auth/me`, payload)
       .pipe(tap((user) => this.currentUser.set(user)));

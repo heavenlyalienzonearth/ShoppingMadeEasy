@@ -4,6 +4,7 @@ from app.models.order import (
     SupplierPurchaseOrder,
     SupplierPurchaseOrderItem,
     WalletTransaction,
+    WhatsAppOrderRequest,
 )
 from app.models.product import Product, ProductCategory, StoreInventory
 from app.models.store import Store, Supplier, SupplierProductRate
@@ -24,4 +25,5 @@ __all__ = [
     "WalletTransaction",
     "SupplierPurchaseOrder",
     "SupplierPurchaseOrderItem",
+    "WhatsAppOrderRequest",
 ]

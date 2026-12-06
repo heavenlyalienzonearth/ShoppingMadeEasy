@@ -48,6 +48,16 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                 <option value="Asia/Singapore">Asia/Singapore</option>
               </select>
             </div>
+            <div class="form-group">
+              <label for="p-phone">WhatsApp Mobile Number (with country code)</label>
+              <input id="p-phone" type="tel" class="form-control" placeholder="+919876543210" formControlName="phone_number" />
+            </div>
+            <div class="form-group">
+              <label class="daily-toggle">
+                <input type="checkbox" formControlName="whatsapp_opt_in" />
+                <span>Receive automated WhatsApp order status updates</span>
+              </label>
+            </div>
             <button type="submit" class="btn btn-primary" [disabled]="saving() || form.invalid">
               {{ saving() ? 'Saving...' : 'Save Profile' }}
             </button>
@@ -1157,12 +1167,19 @@ export class ProfileComponent implements OnInit {
   readonly form = this.fb.nonNullable.group({
     full_name: ['', [Validators.required, Validators.minLength(2)]],
     timezone: ['Asia/Kolkata', [Validators.required]],
+    phone_number: [''],
+    whatsapp_opt_in: [true],
   });
 
   ngOnInit(): void {
     const user = this.auth.currentUser();
     if (user) {
-      this.form.patchValue({ full_name: user.full_name, timezone: user.timezone });
+      this.form.patchValue({
+        full_name: user.full_name,
+        timezone: user.timezone,
+        phone_number: user.phone_number ?? '',
+        whatsapp_opt_in: user.whatsapp_opt_in ?? true,
+      });
       if (user.store_pickup_reward_pct != null) {
         this.pickupRewardPct.set(Number(user.store_pickup_reward_pct));
       }

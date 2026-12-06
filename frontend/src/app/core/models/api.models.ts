@@ -28,6 +28,8 @@ export interface User {
   store_pickup_reward_pct?: number | null;
   store_supplier_name?: string | null;
   store_supplier_email?: string | null;
+  phone_number?: string | null;
+  whatsapp_opt_in?: boolean;
   wallet_balance: number;
   timezone: string;
   is_active: boolean;
@@ -399,4 +401,43 @@ export interface MonthlySpendingResponse {
   monthly_breakdown: MonthlySpendingPoint[];
   category_breakdown: CategorySpendingItem[];
   orders: OrderSpendingItem[];
+}
+
+export interface WhatsAppParsedItem {
+  raw_line: string;
+  item_name: string;
+  quantity: number;
+  unit: string;
+  matched_product_id: number | null;
+  matched_product_name: string | null;
+  matched_brand: string | null;
+  matched_unit: string | null;
+  unit_price: number | null;
+  available_quantity: number;
+  is_available: boolean;
+  match_status: 'available' | 'out_of_stock' | 'not_in_catalog';
+  line_total: number;
+}
+
+export interface WhatsAppOrderRequest {
+  whatsapp_request_id: number;
+  request_reference: string;
+  store_id: number;
+  user_id: number | null;
+  order_id: number | null;
+  sender_name: string | null;
+  sender_phone: string;
+  sender_address: string | null;
+  store_whatsapp_number: string | null;
+  whatsapp_message_id: string | null;
+  raw_message_text: string;
+  parsed_items: WhatsAppParsedItem[];
+  all_items_available: boolean;
+  unavailable_items_count: number;
+  status: 'received' | 'accepted' | 'preparing' | 'ready' | 'completed' | 'cancelled';
+  cancellation_reason: string | null;
+  cancelled_by: string | null;
+  cancelled_at_utc: string | null;
+  received_at_utc: string | null;
+  accepted_at_utc: string | null;
 }

@@ -20,6 +20,7 @@ import {
   SupplierPurchaseOrder,
   SupplierRateUploadResult,
   SupplierRecord,
+  WhatsAppOrderRequest,
 } from '../models/api.models';
 
 @Injectable({ providedIn: 'root' })
@@ -197,6 +198,38 @@ export class GroceryApiService {
     return this.http.delete<{ deleted: boolean; mode: string; purchase_order_id: number }>(
       `${this.base}/store-owner/purchase-orders/${purchaseOrderId}`,
       { params: new HttpParams().set('mode', mode) }
+    );
+  }
+
+  getWhatsAppRequests(): Observable<WhatsAppOrderRequest[]> {
+    return this.http.get<WhatsAppOrderRequest[]>(`${this.base}/store-owner/whatsapp-requests`);
+  }
+
+  simulateWhatsAppRequest(payload: {
+    sender_phone: string;
+    sender_name?: string;
+    sender_address?: string;
+    raw_text: string;
+  }): Observable<WhatsAppOrderRequest> {
+    return this.http.post<WhatsAppOrderRequest>(
+      `${this.base}/store-owner/whatsapp-requests/simulate`,
+      payload
+    );
+  }
+
+  acceptWhatsAppRequest(
+    requestId: number
+  ): Observable<{ whatsapp_request: WhatsAppOrderRequest; order_id: number; order_reference: string }> {
+    return this.http.post<{ whatsapp_request: WhatsAppOrderRequest; order_id: number; order_reference: string }>(
+      `${this.base}/store-owner/whatsapp-requests/${requestId}/accept`,
+      {}
+    );
+  }
+
+  cancelWhatsAppRequest(requestId: number, reason: string): Observable<WhatsAppOrderRequest> {
+    return this.http.post<WhatsAppOrderRequest>(
+      `${this.base}/store-owner/whatsapp-requests/${requestId}/cancel`,
+      { reason }
     );
   }
 

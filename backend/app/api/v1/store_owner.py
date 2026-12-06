@@ -4,7 +4,18 @@ from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
 
 import jwt
-from fastapi import APIRouter, Depends, File, Query, Response, UploadFile, WebSocket, WebSocketDisconnect, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Query,
+    Response,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+    status,
+)
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
@@ -17,9 +28,10 @@ from app.db.session import get_db
 from app.models import Order, Store, User, WalletTransaction
 from app.schemas.order import OrderResponse
 from app.schemas.store import StoreResponse
-from app.services import inventory_admin_service, supplier_service
+from app.services import inventory_admin_service, supplier_service, whatsapp_order_service
 from app.services.notification_manager import notification_manager
 from app.services.order_service import _to_order_response
+from app.services.whatsapp_service import WhatsAppService
 
 router = APIRouter(tags=["Store Owner"])
 
@@ -102,8 +114,10 @@ def list_store_orders(
 async def update_store_order_status(
     order_id: int,
     payload: StoreOrderStatusUpdate,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> OrderResponse:
     store_id = _require_store_owner(current_user)
     if payload.status not in ALLOWED_STORE_STATUSES:
@@ -111,7 +125,7 @@ async def update_store_order_status(
 
     order = db.scalar(
         select(Order)
-        .options(joinedload(Order.store), joinedload(Order.items))
+        .options(joinedload(Order.store), joinedload(Order.items), joinedload(Order.user))
         .where(Order.OrderId == order_id, Order.StoreId == store_id, Order.DeletedAtUtc.is_(None))
     )
     if not order:
@@ -124,6 +138,19 @@ async def update_store_order_status(
     await notification_manager.broadcast_to_store(
         store_id, "order_updated", res.model_dump(mode="json")
     )
+    if order.user and order.user.PhoneNumber:
+        background_tasks.add_task(
+            WhatsAppService.notify_order_status,
+            to_phone=order.user.PhoneNumber,
+            opt_in=order.user.WhatsAppOptIn,
+            customer_name=order.user.FullName,
+            order_reference=order.OrderReference,
+            store_name=order.store.StoreName,
+            status=order.Status,
+            fulfillment_type=order.FulfillmentType,
+            settings=settings,
+            phone_number_id=order.store.WhatsAppPhoneNumberId,
+        )
     return res
 
 
@@ -508,3 +535,90 @@ async def store_orders_ws(
         await notification_manager.disconnect(store_id, websocket)
     except Exception:
         await notification_manager.disconnect(store_id, websocket)
+
+
+class WhatsAppSimulateRequest(BaseModel):
+    sender_phone: str = Field(..., min_length=5, max_length=32)
+    sender_name: str | None = Field(default=None, max_length=150)
+    sender_address: str | None = Field(default=None, max_length=500)
+    raw_text: str = Field(..., min_length=2, max_length=4000)
+
+
+class WhatsAppCancelRequest(BaseModel):
+    reason: str = Field(..., min_length=2, max_length=500)
+
+
+@router.get("/store-owner/whatsapp-requests")
+def list_whatsapp_requests(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    store_id = _require_store_owner(current_user)
+    return whatsapp_order_service.list_whatsapp_requests(db, store_id=store_id)
+
+
+@router.post("/store-owner/whatsapp-requests/simulate", status_code=status.HTTP_201_CREATED)
+async def simulate_whatsapp_request(
+    payload: WhatsAppSimulateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    wa_req = whatsapp_order_service.create_whatsapp_order_request(
+        db,
+        store_id=store_id,
+        sender_phone=payload.sender_phone,
+        sender_name=payload.sender_name,
+        sender_address=payload.sender_address,
+        raw_text=payload.raw_text,
+        settings=settings,
+    )
+    await notification_manager.broadcast_to_store(store_id, "whatsapp_request", wa_req)
+    return wa_req
+
+
+@router.post("/store-owner/whatsapp-requests/{request_id}/accept")
+async def accept_whatsapp_request(
+    request_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    result = whatsapp_order_service.accept_whatsapp_request(
+        db,
+        store_id=store_id,
+        request_id=request_id,
+        owner_user_id=current_user.UserId,
+        settings=settings,
+    )
+    order = db.scalar(
+        select(Order)
+        .options(joinedload(Order.store), joinedload(Order.items))
+        .where(Order.OrderId == result["order_id"])
+    )
+    if order:
+        await notification_manager.broadcast_to_store(
+            store_id, "new_order", _to_order_response(order).model_dump(mode="json")
+        )
+    return result
+
+
+@router.post("/store-owner/whatsapp-requests/{request_id}/cancel")
+def cancel_whatsapp_request(
+    request_id: int,
+    payload: WhatsAppCancelRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return whatsapp_order_service.cancel_whatsapp_request(
+        db,
+        store_id=store_id,
+        request_id=request_id,
+        reason=payload.reason,
+        cancelled_by="store_owner",
+        settings=settings,
+    )

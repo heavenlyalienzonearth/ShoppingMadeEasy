@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -137,3 +137,41 @@ class SupplierPurchaseOrderItem(Base):
 
     purchase_order: Mapped["SupplierPurchaseOrder"] = relationship(back_populates="items")
     product: Mapped["Product"] = relationship()
+
+
+class WhatsAppOrderRequest(Base):
+    __tablename__ = "WhatsAppOrderRequests"
+
+    WhatsAppRequestId: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    RequestReference: Mapped[str] = mapped_column(String(40), nullable=False, unique=True, index=True)
+    StoreId: Mapped[int] = mapped_column(
+        Integer, ForeignKey("Stores.StoreId", ondelete="CASCADE"), nullable=False, index=True
+    )
+    UserId: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("Users.UserId"), nullable=True, index=True
+    )
+    OrderId: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("Orders.OrderId"), nullable=True, index=True
+    )
+    SenderName: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    SenderPhone: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    SenderAddress: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    StoreWhatsAppNumber: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    WhatsAppMessageId: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
+    RawMessageText: Mapped[str] = mapped_column(Text, nullable=False)
+    ParsedItemsJson: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
+    AllItemsAvailable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    UnavailableItemsCount: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    Status: Mapped[str] = mapped_column(String(32), nullable=False, default="received", index=True)
+    CancellationReason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    CancelledBy: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    CancelledAtUtc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ReceivedAtUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    AcceptedAtUtc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    UpdatedAtUtc: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
+    )
+
+    store: Mapped["Store"] = relationship()
+    user: Mapped["User | None"] = relationship()
+    order: Mapped["Order | None"] = relationship()

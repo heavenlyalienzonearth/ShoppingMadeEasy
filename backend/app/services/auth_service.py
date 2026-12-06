@@ -76,6 +76,8 @@ def to_user_response(user: User, settings: Settings) -> UserResponse:
         store_pickup_reward_pct=store_pickup_pct,
         store_supplier_name=store_supplier_name,
         store_supplier_email=store_supplier_email,
+        phone_number=user.PhoneNumber,
+        whatsapp_opt_in=user.WhatsAppOptIn,
         wallet_balance=user.WalletBalance,
         timezone=user.Timezone or settings.APP_TIMEZONE,
         is_active=user.IsActive,
@@ -256,6 +258,11 @@ def update_profile(
     user.FullName = payload.full_name.strip()
     if payload.timezone is not None:
         user.Timezone = _validate_timezone(payload.timezone, settings.APP_TIMEZONE)
+    if payload.phone_number is not None:
+        cleaned_phone = payload.phone_number.strip()
+        user.PhoneNumber = cleaned_phone or None
+    if payload.whatsapp_opt_in is not None:
+        user.WhatsAppOptIn = payload.whatsapp_opt_in
     db.commit()
     db.refresh(user)
     return to_user_response(user, settings)

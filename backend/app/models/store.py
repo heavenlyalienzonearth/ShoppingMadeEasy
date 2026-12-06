@@ -28,6 +28,8 @@ class Store(Base):
     PickupRewardPct: Mapped[Decimal] = mapped_column(Numeric(4, 2), nullable=False, default=Decimal("1.00"))
     SupplierName: Mapped[str] = mapped_column(String(150), nullable=False, default="GreenBasket Wholesale Supplier")
     SupplierEmail: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    WhatsAppNumber: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    WhatsAppPhoneNumberId: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     IsActive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     CreatedAtUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     UpdatedAtUtc: Mapped[datetime] = mapped_column(

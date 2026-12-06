@@ -33,6 +33,8 @@ class ResetPasswordRequest(BaseModel):
 class UpdateProfileRequest(BaseModel):
     full_name: str = Field(..., min_length=2, max_length=150)
     timezone: str | None = Field(default=None, max_length=64)
+    phone_number: str | None = Field(default=None, max_length=24)
+    whatsapp_opt_in: bool | None = None
 
 
 class UserResponse(BaseModel):
@@ -45,6 +47,8 @@ class UserResponse(BaseModel):
     store_pickup_reward_pct: Decimal | None = None
     store_supplier_name: str | None = None
     store_supplier_email: str | None = None
+    phone_number: str | None = None
+    whatsapp_opt_in: bool = True
     wallet_balance: Decimal = Decimal("0.00")
     timezone: str
     is_active: bool
