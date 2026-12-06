@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
-
-import httpx
+import urllib.error
+import urllib.request
 
 from app.core.config import Settings
 
@@ -33,13 +34,19 @@ class WhatsAppService:
             "Authorization": f"Bearer {settings.WHATSAPP_ACCESS_TOKEN}",
             "Content-Type": "application/json",
         }
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
         try:
-            with httpx.Client(timeout=10.0) as client:
-                resp = client.post(url, json=payload, headers=headers)
-                if resp.status_code >= 400:
-                    logger.error(
-                        "WhatsApp API error status=%s body=%s", resp.status_code, resp.text
-                    )
+            with urllib.request.urlopen(req, timeout=10.0) as resp:
+                if resp.status >= 400:
+                    logger.error("WhatsApp API error status=%s", resp.status)
+        except urllib.error.HTTPError as err:
+            body = err.read().decode("utf-8", errors="replace")
+            logger.error("WhatsApp API HTTP error status=%s body=%s", err.code, body)
         except Exception:
             logger.exception("Failed to deliver WhatsApp message to=%s", payload.get("to"))
 
