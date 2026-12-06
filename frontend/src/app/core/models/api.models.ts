@@ -441,3 +441,43 @@ export interface WhatsAppOrderRequest {
   received_at_utc: string | null;
   accepted_at_utc: string | null;
 }
+
+export interface FavoriteProductItem {
+  favorite_id: number;
+  product_id: number;
+  product_name: string;
+  product_type: string;
+  brand_name: string;
+  unit_of_measure: string;
+  category_name: string;
+  created_at_utc: string;
+}
+
+export interface ItemSalesReportItem {
+  rank: number;
+  product_id: number;
+  product_name: string;
+  product_type: string;
+  brand_name: string;
+  unit_of_measure: string;
+  total_quantity_sold: number;
+  order_count: number;
+  total_revenue: number;
+  revenue_share_pct: number;
+  color_tier: 'top' | 'mid' | 'low';
+  tier_label: string;
+  hex_color: string;
+}
+
+export interface ItemSalesReportResponse {
+  store_id: number;
+  store_name: string;
+  period: string;
+  period_label: string;
+  currency_code: string;
+  generated_at_local: string;
+  total_distinct_items: number;
+  total_units_sold: number;
+  total_revenue: number;
+  items: ItemSalesReportItem[];
+}

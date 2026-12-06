@@ -843,3 +843,305 @@ def delete_supplier_purchase_order(
 
     db.commit()
     return {"deleted": True, "mode": mode, "purchase_order_id": purchase_order_id}
+
+
+def get_item_sales_report(
+    db: Session,
+    store_id: int,
+    settings: Settings,
+    period: str = "all",
+) -> dict:
+    """Aggregate item-wise product sales sorted highest to lowest by revenue."""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    from app.models import Order, OrderItem
+
+    store = db.scalar(select(Store).where(Store.StoreId == store_id, Store.IsActive == True))  # noqa: E712
+    if not store:
+        raise NotFoundError("Store not found.", code="STORE_NOT_FOUND")
+
+    tz = ZoneInfo(settings.APP_TIMEZONE)
+    now_local = datetime.now(tz)
+    start_utc: datetime | None = None
+    period_label = "All Time"
+
+    if period == "today":
+        start_local = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        start_utc = start_local.astimezone(timezone.utc)
+        period_label = f"Today ({now_local.strftime('%Y-%m-%d')})"
+    elif period == "7d":
+        start_utc = (now_local - timedelta(days=7)).astimezone(timezone.utc)
+        period_label = "Last 7 Days"
+    elif period == "30d":
+        start_utc = (now_local - timedelta(days=30)).astimezone(timezone.utc)
+        period_label = "Last 30 Days"
+
+    stmt = (
+        select(OrderItem, Order)
+        .join(Order, OrderItem.OrderId == Order.OrderId)
+        .options(joinedload(OrderItem.product))
+        .where(
+            Order.StoreId == store_id,
+            Order.DeletedAtUtc.is_(None),
+            Order.Status.not_in(["draft", "cancelled"]),
+        )
+    )
+    if start_utc is not None:
+        stmt = stmt.where(Order.CreatedAtUtc >= start_utc)
+
+    rows = db.execute(stmt).all()
+
+    agg: dict[tuple[int, str, str], dict] = {}
+    for oi, ord_obj in rows:
+        key = (oi.ProductId, oi.ProductNameSnapshot, oi.UnitOfMeasureSnapshot)
+        entry = agg.get(key)
+        if not entry:
+            prod = oi.product
+            entry = {
+                "product_id": oi.ProductId,
+                "product_name": oi.ProductNameSnapshot,
+                "product_type": (prod.ProductType or prod.ProductName) if prod else oi.ProductNameSnapshot,
+                "brand_name": prod.BrandName if prod else "",
+                "unit_of_measure": oi.UnitOfMeasureSnapshot,
+                "total_quantity_sold": 0,
+                "total_revenue": Decimal("0.00"),
+                "order_ids": set(),
+            }
+            agg[key] = entry
+        entry["total_quantity_sold"] += int(oi.Quantity)
+        entry["total_revenue"] += Decimal(str(oi.LineTotal))
+        entry["order_ids"].add(ord_obj.OrderId)
+
+    sorted_items = sorted(
+        agg.values(),
+        key=lambda x: (x["total_revenue"], x["total_quantity_sold"]),
+        reverse=True,
+    )
+
+    grand_revenue = sum((i["total_revenue"] for i in sorted_items), Decimal("0.00"))
+    grand_qty = sum(i["total_quantity_sold"] for i in sorted_items)
+    total_count = len(sorted_items)
+
+    formatted_items: list[dict] = []
+    for idx, item in enumerate(sorted_items, start=1):
+        rev = float(_quantize(item["total_revenue"]))
+        share = round((float(item["total_revenue"]) / float(grand_revenue)) * 100, 1) if grand_revenue > 0 else 0.0
+        if idx <= 3:
+            tier = "top"
+            tier_label = "Top Seller"
+            hex_color = "#16A34A"
+        elif idx <= max(4, int(total_count * 0.6)):
+            tier = "mid"
+            tier_label = "Steady Mover"
+            hex_color = "#2563EB"
+        else:
+            tier = "low"
+            tier_label = "Low Mover"
+            hex_color = "#D97706"
+
+        formatted_items.append(
+            {
+                "rank": idx,
+                "product_id": item["product_id"],
+                "product_name": item["product_name"],
+                "product_type": item["product_type"],
+                "brand_name": item["brand_name"],
+                "unit_of_measure": item["unit_of_measure"],
+                "total_quantity_sold": item["total_quantity_sold"],
+                "order_count": len(item["order_ids"]),
+                "total_revenue": rev,
+                "revenue_share_pct": share,
+                "color_tier": tier,
+                "tier_label": tier_label,
+                "hex_color": hex_color,
+            }
+        )
+
+    return {
+        "store_id": store_id,
+        "store_name": store.StoreName,
+        "period": period,
+        "period_label": period_label,
+        "currency_code": settings.ORDER_CURRENCY,
+        "generated_at_local": now_local.strftime("%Y-%m-%d %H:%M"),
+        "total_distinct_items": total_count,
+        "total_units_sold": grand_qty,
+        "total_revenue": float(_quantize(grand_revenue)),
+        "items": formatted_items,
+    }
+
+
+def generate_item_sales_pdf(
+    db: Session,
+    store_id: int,
+    settings: Settings,
+    period: str = "all",
+) -> tuple[bytes, str]:
+    report = get_item_sales_report(db, store_id, settings, period=period)
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=15)
+
+    # Executive Color Banner
+    pdf.set_fill_color(20, 83, 45)  # #14532D
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 15)
+    pdf.cell(0, 12, f"  {settings.APP_NAME} - Item-Wise Product Sales Report (Highest to Lowest)", fill=True, new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_text_color(30, 41, 59)
+    pdf.set_font("Helvetica", "", 10)
+    pdf.ln(2)
+    pdf.cell(0, 6, f"Store: {report['store_name']}   |   Period: {report['period_label']}   |   Generated: {report['generated_at_local']}", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(3)
+
+    # KPI Summary Strip
+    pdf.set_fill_color(236, 253, 245)
+    pdf.set_font("Helvetica", "B", 10)
+    pdf.cell(63, 9, f"Total Revenue: {report['currency_code']} {report['total_revenue']:,.2f}", border=1, fill=True, align="C")
+    pdf.cell(63, 9, f"Total Units Sold: {report['total_units_sold']}", border=1, fill=True, align="C")
+    pdf.cell(64, 9, f"Products Sold: {report['total_distinct_items']}", border=1, fill=True, align="C", new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    # Table Header
+    pdf.set_fill_color(22, 101, 52)  # #166534
+    pdf.set_text_color(255, 255, 255)
+    pdf.set_font("Helvetica", "B", 9)
+    pdf.cell(14, 8, "Rank", border=1, fill=True, align="C")
+    pdf.cell(66, 8, "Product & Brand", border=1, fill=True)
+    pdf.cell(22, 8, "Unit", border=1, fill=True)
+    pdf.cell(18, 8, "Qty Sold", border=1, fill=True, align="R")
+    pdf.cell(16, 8, "Orders", border=1, fill=True, align="R")
+    pdf.cell(30, 8, "Revenue", border=1, fill=True, align="R")
+    pdf.cell(24, 8, "Tier", border=1, fill=True, align="C", new_x="LMARGIN", new_y="NEXT")
+
+    tier_fills = {
+        "top": (220, 252, 231),   # Emerald tint
+        "mid": (219, 234, 254),   # Blue tint
+        "low": (254, 243, 199),   # Amber tint
+    }
+    tier_text = {
+        "top": (21, 128, 61),
+        "mid": (29, 78, 216),
+        "low": (180, 83, 9),
+    }
+
+    if not report["items"]:
+        pdf.set_text_color(100, 116, 139)
+        pdf.set_font("Helvetica", "I", 10)
+        pdf.cell(190, 10, "No sales recorded for the selected period.", border=1, align="C", new_x="LMARGIN", new_y="NEXT")
+    else:
+        for it in report["items"]:
+            r, g, b = tier_fills.get(it["color_tier"], (248, 250, 252))
+            tr, tg, tb = tier_text.get(it["color_tier"], (30, 41, 59))
+            pdf.set_fill_color(r, g, b)
+            pdf.set_text_color(tr, tg, tb)
+            pdf.set_font("Helvetica", "B", 9)
+            pdf.cell(14, 7, f"#{it['rank']}", border=1, fill=True, align="C")
+
+            pdf.set_text_color(15, 23, 42)
+            pdf.set_font("Helvetica", "", 9)
+            safe_name = it["product_name"].replace("\u2014", "-").encode("latin-1", "replace").decode("latin-1")[:34]
+            safe_unit = it["unit_of_measure"].encode("latin-1", "replace").decode("latin-1")[:11]
+            pdf.cell(66, 7, safe_name, border=1, fill=True)
+            pdf.cell(22, 7, safe_unit, border=1, fill=True)
+            pdf.cell(18, 7, str(it["total_quantity_sold"]), border=1, fill=True, align="R")
+            pdf.cell(16, 7, str(it["order_count"]), border=1, fill=True, align="R")
+            pdf.set_font("Helvetica", "B", 9)
+            pdf.cell(30, 7, f"{report['currency_code']} {it['total_revenue']:,.2f}", border=1, fill=True, align="R")
+            pdf.set_text_color(tr, tg, tb)
+            pdf.cell(24, 7, f"{it['revenue_share_pct']}%", border=1, fill=True, align="C", new_x="LMARGIN", new_y="NEXT")
+
+    filename = f"item_sales_report_{period}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.pdf"
+    return bytes(pdf.output()), filename
+
+
+def generate_item_sales_excel(
+    db: Session,
+    store_id: int,
+    settings: Settings,
+    period: str = "all",
+) -> tuple[bytes, str]:
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    report = get_item_sales_report(db, store_id, settings, period=period)
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Item Sales Report"
+
+    # Title Banner
+    ws.merge_cells("A1:H1")
+    ws["A1"] = f"{settings.APP_NAME} - Item-Wise Product Sales Report (Highest to Lowest)"
+    ws["A1"].font = Font(name="Calibri", size=14, bold=True, color="FFFFFF")
+    ws["A1"].fill = PatternFill(start_color="14532D", end_color="14532D", fill_type="solid")
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 28
+
+    ws.merge_cells("A2:H2")
+    ws["A2"] = f"Store: {report['store_name']}  |  Period: {report['period_label']}  |  Generated: {report['generated_at_local']}"
+    ws["A2"].font = Font(name="Calibri", size=10, italic=True, color="334155")
+    ws["A2"].fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
+
+    headers = ["Rank", "Product & Brand", "Product Type", "Unit", "Qty Sold", "Orders", f"Revenue ({report['currency_code']})", "Share % / Tier"]
+    ws.append(headers)
+    header_fill = PatternFill(start_color="166534", end_color="166534", fill_type="solid")
+    header_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    for col_idx in range(1, 9):
+        c = ws.cell(row=3, column=col_idx)
+        c.fill = header_fill
+        c.font = header_font
+        c.alignment = Alignment(horizontal="center" if col_idx in {1, 5, 6, 8} else "left", vertical="center")
+
+    tier_fills = {
+        "top": PatternFill(start_color="DCFCE7", end_color="DCFCE7", fill_type="solid"),
+        "mid": PatternFill(start_color="DBEAFE", end_color="DBEAFE", fill_type="solid"),
+        "low": PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid"),
+    }
+    tier_fonts = {
+        "top": Font(name="Calibri", size=10, bold=True, color="15803D"),
+        "mid": Font(name="Calibri", size=10, bold=True, color="1D4ED8"),
+        "low": Font(name="Calibri", size=10, bold=True, color="B45309"),
+    }
+
+    for it in report["items"]:
+        row_idx = ws.max_row + 1
+        ws.append([
+            it["rank"],
+            it["product_name"],
+            it["product_type"],
+            it["unit_of_measure"],
+            it["total_quantity_sold"],
+            it["order_count"],
+            it["total_revenue"],
+            f"{it['revenue_share_pct']}% ({it['tier_label']})",
+        ])
+        fill = tier_fills.get(it["color_tier"])
+        for col_idx in range(1, 9):
+            cell = ws.cell(row=row_idx, column=col_idx)
+            if fill:
+                cell.fill = fill
+            if col_idx in {1, 8}:
+                cell.font = tier_fonts.get(it["color_tier"], Font(bold=True))
+                cell.alignment = Alignment(horizontal="center")
+            elif col_idx == 7:
+                cell.number_format = "#,##0.00"
+                cell.font = Font(bold=True)
+
+    # Totals Row
+    total_row = ws.max_row + 1
+    ws.append(["", "TOTAL", "", "", report["total_units_sold"], "", report["total_revenue"], "100.0%"])
+    tot_fill = PatternFill(start_color="E2E8F0", end_color="E2E8F0", fill_type="solid")
+    for col_idx in range(1, 9):
+        c = ws.cell(row=total_row, column=col_idx)
+        c.fill = tot_fill
+        c.font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+        if col_idx == 7:
+            c.number_format = "#,##0.00"
+
+    widths = [8, 34, 18, 12, 12, 10, 18, 22]
+    for idx, w in enumerate(widths, start=1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(idx)].width = w
+
+    buf = BytesIO()
+    wb.save(buf)
+    filename = f"item_sales_report_{period}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.xlsx"
+    return buf.getvalue(), filename

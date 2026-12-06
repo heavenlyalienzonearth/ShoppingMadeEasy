@@ -110,10 +110,18 @@ interface ProductGroup {
                 <button
                   type="button"
                   class="chip"
-                  [class.active]="selectedCategoryId() === null"
-                  (click)="selectedCategoryId.set(null); loadInventory()"
+                  [class.active]="selectedCategoryId() === null && !favoritesOnly()"
+                  (click)="selectedCategoryId.set(null); favoritesOnly.set(false); loadInventory()"
                 >
                   All
+                </button>
+                <button
+                  type="button"
+                  class="chip"
+                  [class.active]="favoritesOnly()"
+                  (click)="favoritesOnly.set(!favoritesOnly())"
+                >
+                  ⭐ Favorites ({{ favoriteIds().size }})
                 </button>
                 @for (cat of categories(); track cat.category_id) {
                   <button
@@ -140,7 +148,19 @@ interface ProductGroup {
                       <div class="product-meta">
                         <div class="card-top-meta">
                           <span class="cat-label">{{ group.category_name }}</span>
-                          <span class="variant-pill">{{ group.variants.length }} {{ group.variants.length === 1 ? 'variant' : 'variants' }}</span>
+                          <div style="display:flex; align-items:center; gap:0.35rem;">
+                            <span class="variant-pill">{{ group.variants.length }} {{ group.variants.length === 1 ? 'variant' : 'variants' }}</span>
+                            <button
+                              type="button"
+                              class="fav-btn"
+                              [class.is-fav]="isFavorited(item.product_id)"
+                              (click)="toggleFavorite(item.product_id)"
+                              [attr.aria-label]="(isFavorited(item.product_id) ? 'Remove from' : 'Add to') + ' favorites'"
+                              title="Toggle favorite"
+                            >
+                              {{ isFavorited(item.product_id) ? '♥' : '♡' }}
+                            </button>
+                          </div>
                         </div>
                         <h3>{{ getSelectedBrand(group) }} {{ group.product_type }}</h3>
                         @if (group.product_name !== group.product_type) {
@@ -558,6 +578,21 @@ interface ProductGroup {
       background: var(--surface-alt);
       color: var(--text-muted);
     }
+    .fav-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 0.05rem 0.4rem;
+      cursor: pointer;
+      font-size: 0.9rem;
+      line-height: 1.2;
+      color: var(--text-muted);
+    }
+    .fav-btn.is-fav {
+      color: #dc2626;
+      border-color: #fca5a5;
+      background: #fef2f2;
+    }
     .variant-controls {
       display: grid;
       grid-template-columns: 1fr 72px;
@@ -637,8 +672,14 @@ export class NewOrderComponent implements OnInit {
         grp.brands.push(brand);
       }
     }
-    return Array.from(map.values());
+    const allGroups = Array.from(map.values());
+    if (!this.favoritesOnly()) return allGroups;
+    const favs = this.favoriteIds();
+    return allGroups.filter((g) => g.variants.some((v) => favs.has(v.product_id)));
   });
+
+  readonly favoriteIds = signal<Set<number>>(new Set());
+  readonly favoritesOnly = signal(false);
 
   readonly fulfillmentType = signal<'delivery' | 'pickup'>('delivery');
   readonly walkOrCycle = signal(false);
@@ -727,9 +768,29 @@ export class NewOrderComponent implements OnInit {
   ngOnInit(): void {
     this.loadStores();
     this.api.getCategories().subscribe((cats) => this.categories.set(cats));
+    this.api.getFavorites().subscribe({
+      next: (favs) => this.favoriteIds.set(new Set(favs.map((f) => f.product_id))),
+    });
     if (this.cart.selectedStore()) {
       this.loadInventory();
     }
+  }
+
+  isFavorited(productId: number): boolean {
+    return this.favoriteIds().has(productId);
+  }
+
+  toggleFavorite(productId: number): void {
+    const currentlyFav = this.isFavorited(productId);
+    const req = currentlyFav ? this.api.removeFavorite(productId) : this.api.addFavorite(productId);
+    req.subscribe({
+      next: () => {
+        const next = new Set(this.favoriteIds());
+        if (currentlyFav) next.delete(productId);
+        else next.add(productId);
+        this.favoriteIds.set(next);
+      },
+    });
   }
 
   loadStores(): void {

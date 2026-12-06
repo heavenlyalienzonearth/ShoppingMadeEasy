@@ -6,7 +6,7 @@ from app.models.order import (
     WalletTransaction,
     WhatsAppOrderRequest,
 )
-from app.models.product import Product, ProductCategory, StoreInventory
+from app.models.product import FavoriteProduct, Product, ProductCategory, StoreInventory
 from app.models.store import Store, Supplier, SupplierProductRate
 from app.models.user import PasswordResetToken, RefreshToken, User
 
@@ -19,6 +19,7 @@ __all__ = [
     "SupplierProductRate",
     "ProductCategory",
     "Product",
+    "FavoriteProduct",
     "StoreInventory",
     "Order",
     "OrderItem",

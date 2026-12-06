@@ -5,6 +5,7 @@ import {
   DailyReorderQueueItem,
   DailyReorderQueueResponse,
   InventoryUploadResult,
+  ItemSalesReportResponse,
   PoPaymentType,
   StoreInventoryItem,
   StoreOwnerInventorySummary,
@@ -135,6 +136,80 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
       </div>
 
       @if (auth.currentUser()?.role === 'store_owner') {
+        <section class="card">
+          <div class="grid-toolbar">
+            <div>
+              <h2>📊 Item-Wise Product Sales Report (Highest → Lowest)</h2>
+              <p class="sub grid-sub">
+                Founder-ready color report ranking every product sold from highest to lowest revenue.
+              </p>
+            </div>
+            <div class="grid-controls">
+              <div class="filter-pills" role="group" aria-label="Sales report period">
+                <button type="button" class="fpill" [class.active]="salesPeriod() === 'today'" (click)="setSalesPeriod('today')">Today</button>
+                <button type="button" class="fpill" [class.active]="salesPeriod() === '7d'" (click)="setSalesPeriod('7d')">7 Days</button>
+                <button type="button" class="fpill" [class.active]="salesPeriod() === '30d'" (click)="setSalesPeriod('30d')">30 Days</button>
+                <button type="button" class="fpill" [class.active]="salesPeriod() === 'all'" (click)="setSalesPeriod('all')">All Time</button>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" (click)="downloadSalesPdf()">
+                📄 Download Color PDF
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm" (click)="downloadSalesExcel()">
+                📊 Download Color Excel (.xlsx)
+              </button>
+            </div>
+          </div>
+
+          @if (salesReport(); as sr) {
+            <div style="display:flex; gap:1rem; flex-wrap:wrap; margin-bottom:0.85rem; font-size:0.9rem;">
+              <span class="ok-pill">Total Revenue: <strong>{{ sr.currency_code }} {{ sr.total_revenue | number:'1.2-2' }}</strong></span>
+              <span class="cat-chip">Units Sold: <strong>{{ sr.total_units_sold }}</strong></span>
+              <span class="cat-chip">Products Sold: <strong>{{ sr.total_distinct_items }}</strong></span>
+            </div>
+
+            @if (sr.items.length === 0) {
+              <p class="sub">No qualifying sales found for {{ sr.period_label }}.</p>
+            } @else {
+              <div class="table-wrap pro-table-wrap">
+                <table class="pro-table">
+                  <thead>
+                    <tr>
+                      <th class="num-col">Rank</th>
+                      <th>Product &amp; Brand</th>
+                      <th>Unit</th>
+                      <th class="num-col">Qty Sold</th>
+                      <th class="num-col">Orders</th>
+                      <th class="num-col">Revenue</th>
+                      <th>Share &amp; Tier</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (it of sr.items; track it.rank) {
+                      <tr class="pro-row" [style.border-left]="'4px solid ' + it.hex_color">
+                        <td class="num-col"><strong [style.color]="it.hex_color">#{{ it.rank }}</strong></td>
+                        <td><strong>{{ it.product_name }}</strong></td>
+                        <td class="unit-cell">{{ it.unit_of_measure }}</td>
+                        <td class="num-col"><strong>{{ it.total_quantity_sold }}</strong></td>
+                        <td class="num-col">{{ it.order_count }}</td>
+                        <td class="num-col price-cell">{{ sr.currency_code }} {{ it.total_revenue | number:'1.2-2' }}</td>
+                        <td>
+                          <span
+                            class="ok-pill"
+                            [style.background]="it.color_tier === 'top' ? '#dcfce7' : it.color_tier === 'mid' ? '#dbeafe' : '#fef3c7'"
+                            [style.color]="it.hex_color"
+                          >
+                            {{ it.revenue_share_pct }}% · {{ it.tier_label }}
+                          </span>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          }
+        </section>
+
         <section class="card">
           <div class="section-head">
             <div>
@@ -1160,6 +1235,8 @@ export class ProfileComponent implements OnInit {
   readonly uploadingPdf = signal(false);
   readonly uploadResult = signal<InventoryUploadResult | null>(null);
   readonly uploadError = signal<string | null>(null);
+  readonly salesPeriod = signal<'today' | '7d' | '30d' | 'all'>('all');
+  readonly salesReport = signal<ItemSalesReportResponse | null>(null);
 
   readonly minPct = () => this.config.config()?.wallet_pickup_min_pct ?? 0.2;
   readonly maxPct = () => this.config.config()?.wallet_pickup_max_pct ?? 1.0;
@@ -1194,8 +1271,48 @@ export class ProfileComponent implements OnInit {
         this.loadPurchaseOrders();
         this.loadSuppliers();
         this.loadDailyQueue();
+        this.loadItemSalesReport();
       }
     }
+  }
+
+  setSalesPeriod(period: 'today' | '7d' | '30d' | 'all'): void {
+    this.salesPeriod.set(period);
+    this.loadItemSalesReport();
+  }
+
+  loadItemSalesReport(): void {
+    this.api.getItemSalesReport(this.salesPeriod()).subscribe({
+      next: (res) => this.salesReport.set(res),
+    });
+  }
+
+  downloadSalesPdf(): void {
+    const p = this.salesPeriod();
+    this.api.downloadItemSalesPdf(p).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `item_sales_report_${p}.pdf`;
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+    });
+  }
+
+  downloadSalesExcel(): void {
+    const p = this.salesPeriod();
+    this.api.downloadItemSalesExcel(p).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `item_sales_report_${p}.xlsx`;
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+    });
   }
 
   save(): void {

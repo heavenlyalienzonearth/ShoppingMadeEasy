@@ -99,3 +99,81 @@ def compare_product_stores(
     settings: Settings = Depends(get_settings),
 ) -> ProductStoreComparisonResponse:
     return store_service.compare_product_across_stores(db, product_id=product_id, settings=settings)
+
+
+@router.get("/favorites")
+def list_favorites(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    from sqlalchemy import select
+    from sqlalchemy.orm import joinedload
+    from app.models import FavoriteProduct, Product
+
+    favs = db.scalars(
+        select(FavoriteProduct)
+        .options(joinedload(FavoriteProduct.product).joinedload(Product.category))
+        .where(FavoriteProduct.UserId == current_user.UserId)
+        .order_by(FavoriteProduct.CreatedAtUtc.desc())
+    ).all()
+    return [
+        {
+            "favorite_id": f.FavoriteId,
+            "product_id": f.ProductId,
+            "product_name": f.product.ProductName,
+            "product_type": f.product.ProductType or f.product.ProductName,
+            "brand_name": f.product.BrandName,
+            "unit_of_measure": f.product.UnitOfMeasure,
+            "category_name": f.product.category.CategoryName if f.product.category else "",
+            "created_at_utc": f.CreatedAtUtc.isoformat(),
+        }
+        for f in favs
+        if f.product and f.product.IsActive
+    ]
+
+
+@router.post("/favorites/{product_id}")
+def add_favorite(
+    product_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    from sqlalchemy import select
+    from app.core.exceptions import NotFoundError
+    from app.models import FavoriteProduct, Product
+
+    prod = db.scalar(select(Product).where(Product.ProductId == product_id, Product.IsActive == True))  # noqa: E712
+    if not prod:
+        raise NotFoundError("Product not found.", code="PRODUCT_NOT_FOUND")
+    existing = db.scalar(
+        select(FavoriteProduct).where(
+            FavoriteProduct.UserId == current_user.UserId,
+            FavoriteProduct.ProductId == product_id,
+        )
+    )
+    if not existing:
+        existing = FavoriteProduct(UserId=current_user.UserId, ProductId=product_id)
+        db.add(existing)
+        db.commit()
+    return {"favorited": True, "product_id": product_id}
+
+
+@router.delete("/favorites/{product_id}")
+def remove_favorite(
+    product_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    from sqlalchemy import select
+    from app.models import FavoriteProduct
+
+    existing = db.scalar(
+        select(FavoriteProduct).where(
+            FavoriteProduct.UserId == current_user.UserId,
+            FavoriteProduct.ProductId == product_id,
+        )
+    )
+    if existing:
+        db.delete(existing)
+        db.commit()
+    return {"favorited": False, "product_id": product_id}

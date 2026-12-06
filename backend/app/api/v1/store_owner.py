@@ -622,3 +622,50 @@ def cancel_whatsapp_request(
         cancelled_by="store_owner",
         settings=settings,
     )
+
+
+@router.get("/store-owner/reports/item-sales")
+def get_item_sales_report(
+    period: str = Query(default="all", pattern="^(today|7d|30d|all)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return inventory_admin_service.get_item_sales_report(db, store_id=store_id, settings=settings, period=period)
+
+
+@router.get("/store-owner/reports/item-sales/pdf")
+def download_item_sales_pdf(
+    period: str = Query(default="all", pattern="^(today|7d|30d|all)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    store_id = _require_store_owner(current_user)
+    pdf_bytes, filename = inventory_admin_service.generate_item_sales_pdf(
+        db, store_id=store_id, settings=settings, period=period
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/store-owner/reports/item-sales/excel")
+def download_item_sales_excel(
+    period: str = Query(default="all", pattern="^(today|7d|30d|all)$"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    store_id = _require_store_owner(current_user)
+    xlsx_bytes, filename = inventory_admin_service.generate_item_sales_excel(
+        db, store_id=store_id, settings=settings, period=period
+    )
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

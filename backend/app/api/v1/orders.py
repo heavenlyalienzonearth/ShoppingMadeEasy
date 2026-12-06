@@ -42,6 +42,31 @@ async def create_order(
     return order
 
 
+@router.get("/last", response_model=OrderResponse)
+def get_last_order(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OrderResponse:
+    from sqlalchemy import select
+    from sqlalchemy.orm import joinedload
+    from app.core.exceptions import NotFoundError
+    from app.models import Order
+
+    order = db.scalar(
+        select(Order)
+        .options(joinedload(Order.store), joinedload(Order.items))
+        .where(
+            Order.UserId == current_user.UserId,
+            Order.DeletedAtUtc.is_(None),
+            Order.Status.not_in(["draft", "cancelled"]),
+        )
+        .order_by(Order.CreatedAtUtc.desc())
+    )
+    if not order:
+        raise NotFoundError("No previous order found to repeat.", code="NO_PREVIOUS_ORDER")
+    return order_service._to_order_response(order)
+
+
 @router.get("/{order_id}", response_model=OrderResponse)
 def get_order(
     order_id: int,

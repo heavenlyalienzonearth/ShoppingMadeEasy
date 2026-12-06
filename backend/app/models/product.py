@@ -66,3 +66,19 @@ class StoreInventory(Base):
 
     store: Mapped["Store"] = relationship(back_populates="inventory_items")
     product: Mapped["Product"] = relationship(back_populates="store_inventories")
+
+
+class FavoriteProduct(Base):
+    __tablename__ = "FavoriteProducts"
+    __table_args__ = (UniqueConstraint("UserId", "ProductId", name="UQ_FavoriteProducts_User_Product"),)
+
+    FavoriteId: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    UserId: Mapped[int] = mapped_column(
+        Integer, ForeignKey("Users.UserId", ondelete="CASCADE"), nullable=False, index=True
+    )
+    ProductId: Mapped[int] = mapped_column(
+        Integer, ForeignKey("Products.ProductId", ondelete="CASCADE"), nullable=False, index=True
+    )
+    CreatedAtUtc: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    product: Mapped["Product"] = relationship()

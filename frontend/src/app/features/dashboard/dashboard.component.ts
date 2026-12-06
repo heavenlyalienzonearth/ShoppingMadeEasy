@@ -2,11 +2,13 @@ import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { forkJoin } from 'rxjs';
 import { ConfigService } from '../../core/services/config.service';
 import { DraftCartService } from '../../core/services/draft-cart.service';
 import { GroceryApiService } from '../../core/services/grocery-api.service';
 import {
   DashboardData,
+  FavoriteProductItem,
   OrderSummary,
   ProductSearchItem,
   ProductStoreComparison,
@@ -40,7 +42,19 @@ import { PickupReminderModalComponent } from '../../shared/components/pickup-rem
               <span class="tz-pill">{{ d.timezone }}</span>
             </p>
           </div>
-          <a routerLink="/new-order" class="btn btn-primary">+ Place a New Order</a>
+          <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+            @if (d.recent_orders.length > 0) {
+              <button
+                type="button"
+                class="btn btn-secondary"
+                [disabled]="repeatingLast()"
+                (click)="repeatLastOrder()"
+              >
+                {{ repeatingLast() ? 'Loading Basket...' : '🔁 Repeat Last Order' }}
+              </button>
+            }
+            <a routerLink="/new-order" class="btn btn-primary">+ Place a New Order</a>
+          </div>
         </section>
 
         <section class="kpi-grid" aria-label="Spending overview">
@@ -84,6 +98,36 @@ import { PickupReminderModalComponent } from '../../shared/components/pickup-rem
             </div>
           </div>
         </section>
+
+        @if (favorites().length > 0) {
+          <section class="card" aria-label="Your favorite products" style="margin-bottom: 1.25rem;">
+            <div class="section-head">
+              <div>
+                <h2>⭐ Your Favorites ({{ favorites().length }})</h2>
+                <p class="compare-sub">Quickly compare prices or reorder your saved grocery staples.</p>
+              </div>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.75rem; margin-top: 0.75rem;">
+              @for (fav of favorites(); track fav.favorite_id) {
+                <div style="border:1px solid var(--border); border-radius:8px; padding:0.7rem; display:flex; flex-direction:column; gap:0.4rem; justify-content:space-between;">
+                  <div>
+                    <span class="cat-pill">{{ fav.category_name }}</span>
+                    <div style="font-weight:700; margin-top:0.25rem;">{{ fav.brand_name }} — {{ fav.product_name }}</div>
+                    <div class="compare-sub">{{ fav.unit_of_measure }}</div>
+                  </div>
+                  <div style="display:flex; gap:0.4rem;">
+                    <button type="button" class="btn btn-primary btn-sm" (click)="compareFavorite(fav)">
+                      Compare &amp; Order
+                    </button>
+                    <button type="button" class="btn btn-secondary btn-sm" (click)="removeFavoriteItem(fav)">
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              }
+            </div>
+          </section>
+        }
 
         <section class="card compare-card" aria-label="Compare product prices across stores">
           <div class="section-head">
@@ -445,11 +489,76 @@ export class DashboardComponent implements OnInit, OnDestroy {
   readonly compareSuggestions = signal<ProductSearchItem[]>([]);
   readonly loadingComparison = signal(false);
   readonly selectedComparison = signal<ProductStoreComparison | null>(null);
+  readonly favorites = signal<FavoriteProductItem[]>([]);
+  readonly repeatingLast = signal(false);
 
   private clockTimer: ReturnType<typeof setInterval> | null = null;
 
   ngOnInit(): void {
     this.loadDashboard();
+    this.loadFavorites();
+  }
+
+  loadFavorites(): void {
+    this.api.getFavorites().subscribe({
+      next: (list) => this.favorites.set(list),
+    });
+  }
+
+  repeatLastOrder(): void {
+    this.repeatingLast.set(true);
+    this.actionError.set(null);
+    this.api.getLastOrder().subscribe({
+      next: (lastOrder) => {
+        forkJoin({
+          store: this.api.getStore(lastOrder.store_id),
+          inv: this.api.getStoreInventory(lastOrder.store_id),
+        }).subscribe({
+          next: ({ store, inv }) => {
+            this.cart.clear();
+            this.cart.selectStore(store);
+            const invMap = new Map(inv.map((i) => [i.product_id, i]));
+            for (const item of lastOrder.items) {
+              const live = invMap.get(item.product_id);
+              if (live) {
+                this.cart.addItem(live, Math.min(item.quantity, Math.max(live.available_quantity, 1)));
+              }
+            }
+            this.repeatingLast.set(false);
+            this.router.navigate(['/new-order']);
+          },
+          error: () => {
+            this.repeatingLast.set(false);
+            this.actionError.set('Unable to load store inventory for your last order.');
+          },
+        });
+      },
+      error: (err) => {
+        this.repeatingLast.set(false);
+        this.actionError.set(err?.error?.error?.message || 'No previous order found to repeat.');
+      },
+    });
+  }
+
+  compareFavorite(fav: FavoriteProductItem): void {
+    this.selectProductToCompare({
+      product_id: fav.product_id,
+      product_name: fav.product_name,
+      description: null,
+      category_id: 0,
+      category_name: fav.category_name,
+      unit_of_measure: fav.unit_of_measure,
+      image_reference: null,
+      is_active: true,
+    });
+  }
+
+  removeFavoriteItem(fav: FavoriteProductItem): void {
+    this.api.removeFavorite(fav.product_id).subscribe({
+      next: () => {
+        this.favorites.set(this.favorites().filter((f) => f.product_id !== fav.product_id));
+      },
+    });
   }
 
   ngOnDestroy(): void {

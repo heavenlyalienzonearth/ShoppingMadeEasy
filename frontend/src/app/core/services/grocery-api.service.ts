@@ -6,7 +6,9 @@ import {
   Category,
   DailyReorderQueueResponse,
   DashboardData,
+  FavoriteProductItem,
   InventoryUploadResult,
+  ItemSalesReportResponse,
   MonthlySpendingResponse,
   NearbyStoresResponse,
   Order,
@@ -231,6 +233,42 @@ export class GroceryApiService {
       `${this.base}/store-owner/whatsapp-requests/${requestId}/cancel`,
       { reason }
     );
+  }
+
+  getLastOrder(): Observable<Order> {
+    return this.http.get<Order>(`${this.base}/orders/last`);
+  }
+
+  getFavorites(): Observable<FavoriteProductItem[]> {
+    return this.http.get<FavoriteProductItem[]>(`${this.base}/favorites`);
+  }
+
+  addFavorite(productId: number): Observable<{ favorited: boolean; product_id: number }> {
+    return this.http.post<{ favorited: boolean; product_id: number }>(`${this.base}/favorites/${productId}`, {});
+  }
+
+  removeFavorite(productId: number): Observable<{ favorited: boolean; product_id: number }> {
+    return this.http.delete<{ favorited: boolean; product_id: number }>(`${this.base}/favorites/${productId}`);
+  }
+
+  getItemSalesReport(period: 'today' | '7d' | '30d' | 'all' = 'all'): Observable<ItemSalesReportResponse> {
+    return this.http.get<ItemSalesReportResponse>(`${this.base}/store-owner/reports/item-sales`, {
+      params: new HttpParams().set('period', period),
+    });
+  }
+
+  downloadItemSalesPdf(period: 'today' | '7d' | '30d' | 'all' = 'all'): Observable<Blob> {
+    return this.http.get(`${this.base}/store-owner/reports/item-sales/pdf`, {
+      params: new HttpParams().set('period', period),
+      responseType: 'blob',
+    });
+  }
+
+  downloadItemSalesExcel(period: 'today' | '7d' | '30d' | 'all' = 'all'): Observable<Blob> {
+    return this.http.get(`${this.base}/store-owner/reports/item-sales/excel`, {
+      params: new HttpParams().set('period', period),
+      responseType: 'blob',
+    });
   }
 
   verifyGreenTravel(orderId: number, approved: boolean): Observable<Order> {
