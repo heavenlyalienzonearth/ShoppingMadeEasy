@@ -111,14 +111,17 @@ type HubTab =
                     class="form-control grid-search"
                     placeholder="Filter products or category..."
                     [ngModel]="inventorySearch()"
-                    (ngModelChange)="inventorySearch.set($event)"
+                    (ngModelChange)="onInventorySearchChange($event)"
                     aria-label="Filter store products"
                   />
                   <div class="filter-pills" role="group" aria-label="Inventory quick filters">
-                    <button type="button" class="fpill" [class.active]="inventoryFilter() === 'all'" (click)="inventoryFilter.set('all')">All</button>
-                    <button type="button" class="fpill" [class.active]="inventoryFilter() === 'daily'" (click)="inventoryFilter.set('daily')">Daily</button>
-                    <button type="button" class="fpill" [class.active]="inventoryFilter() === 'low'" (click)="inventoryFilter.set('low')">Low Stock</button>
+                    <button type="button" class="fpill" [class.active]="inventoryFilter() === 'all'" (click)="setInventoryFilter('all')">All</button>
+                    <button type="button" class="fpill" [class.active]="inventoryFilter() === 'daily'" (click)="setInventoryFilter('daily')">Daily</button>
+                    <button type="button" class="fpill" [class.active]="inventoryFilter() === 'low'" (click)="setInventoryFilter('low')">Low Stock</button>
                   </div>
+                  <button type="button" class="btn btn-secondary btn-sm" (click)="toggleExpandAllProducts()">
+                    {{ allProductGroupsExpanded() ? 'Collapse All' : 'Expand All' }}
+                  </button>
                 </div>
               </div>
               <div class="table-wrap pro-table-wrap">
@@ -138,15 +141,21 @@ type HubTab =
                   </thead>
                   <tbody>
                     @for (grp of groupedFilteredProducts(); track grp.product_type) {
-                      <tr class="group-header-row">
+                      <tr
+                        class="group-header-row clickable-group"
+                        (click)="toggleProductGroup(grp.product_type)"
+                        [attr.aria-expanded]="isProductGroupExpanded(grp.product_type)"
+                      >
                         <td colspan="9">
                           <div class="group-header-cell">
+                            <span class="group-chev">{{ isProductGroupExpanded(grp.product_type) ? '▾' : '▸' }}</span>
                             <span class="group-title">{{ grp.product_type }}</span>
                             <span class="cat-chip">{{ grp.category_name }}</span>
                             <span class="group-count">{{ grp.items.length }} {{ grp.items.length === 1 ? 'variant' : 'variants' }}</span>
                           </div>
                         </td>
                       </tr>
+                      @if (isProductGroupExpanded(grp.product_type)) {
                       @for (p of grp.items; track p.product_id) {
                         <tr class="pro-row" [class.daily-row]="p.is_daily_item">
                           <td>
@@ -209,16 +218,19 @@ type HubTab =
                           </td>
                         </tr>
                       }
+                      }
                     }
                   </tbody>
                 </table>
               </div>
-              @if (pagedHasMore()) {
+              @if (pagedTotal() > 0) {
                 <div class="pager-bar">
                   <span class="sub" style="margin:0;">Showing {{ pagedProducts().length }} of {{ pagedTotal() }} SKUs (server-side lazy loading)</span>
-                  <button type="button" class="btn btn-secondary btn-sm" [disabled]="loadingPaged()" (click)="loadNextInventoryPage()">
-                    {{ loadingPaged() ? 'Loading...' : 'Load More SKUs (+25)' }}
-                  </button>
+                  @if (pagedHasMore()) {
+                    <button type="button" class="btn btn-secondary btn-sm" [disabled]="loadingPaged()" (click)="loadNextInventoryPage()">
+                      {{ loadingPaged() ? 'Loading...' : 'Load More SKUs (+25)' }}
+                    </button>
+                  }
                 </div>
               }
             </section>
@@ -844,7 +856,10 @@ type HubTab =
     .sup-meta { font-size: 0.82rem; color: var(--text-muted); margin-top: 0.2rem; }
     .sup-controls { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
     .rate-table { margin-top: 0.75rem; }
-    .group-header-row td { background: #f1f5f9; padding: 0.5rem 0.75rem; border-top: 2px solid #cbd5e1; }
+    .group-header-row td { background: #f8fafc; padding: 0.6rem 0.85rem; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
+    .clickable-group { cursor: pointer; transition: background 0.15s ease; }
+    .clickable-group:hover td { background: #eef6f0; }
+    .group-chev { font-size: 0.9rem; color: var(--primary); width: 14px; display: inline-block; }
     .group-header-cell { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
     .group-title { font-weight: 700; font-size: 0.95rem; color: #0f172a; }
     .group-count { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
@@ -863,28 +878,17 @@ export class StoreOperationsHubComponent implements OnInit {
   readonly inventorySummary = signal<StoreOwnerInventorySummary | null>(null);
   readonly inventorySearch = signal('');
   readonly inventoryFilter = signal<'all' | 'daily' | 'low'>('all');
+  readonly expandedProductTypes = signal<Set<string>>(new Set());
 
   readonly filteredProducts = computed(() => {
-    const items = this.inventorySummary()?.available_products ?? [];
-    const q = this.inventorySearch().trim().toLowerCase();
-    const filter = this.inventoryFilter();
-    return items.filter((p) => {
-      if (filter === 'daily' && !p.is_daily_item) return false;
-      if (filter === 'low' && p.available_quantity >= (p.min_stock_threshold ?? 10)) return false;
-      if (q) {
-        return (
-          p.product_name.toLowerCase().includes(q) ||
-          (p.product_type ?? '').toLowerCase().includes(q) ||
-          (p.brand_name ?? '').toLowerCase().includes(q) ||
-          p.unit_of_measure.toLowerCase().includes(q) ||
-          p.category_name.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
+    return this.pagedProducts();
   });
 
   readonly groupedFilteredProducts = computed(() => this.groupByType(this.filteredProducts()));
+  readonly allProductGroupsExpanded = computed(() => {
+    const groups = this.groupedFilteredProducts();
+    return groups.length > 0 && groups.every((g) => this.expandedProductTypes().has(g.product_type));
+  });
   readonly groupedLowStockProducts = computed(() =>
     this.groupByType(this.inventorySummary()?.low_stock_products ?? [])
   );
@@ -1018,6 +1022,40 @@ export class StoreOperationsHubComponent implements OnInit {
 
   loadNextInventoryPage(): void {
     this.loadPagedInventory(false);
+  }
+
+  onInventorySearchChange(val: string): void {
+    this.inventorySearch.set(val);
+    this.loadPagedInventory(true);
+  }
+
+  setInventoryFilter(filter: 'all' | 'daily' | 'low'): void {
+    this.inventoryFilter.set(filter);
+    this.loadPagedInventory(true);
+  }
+
+  isProductGroupExpanded(productType: string): boolean {
+    return this.expandedProductTypes().has(productType);
+  }
+
+  toggleProductGroup(productType: string): void {
+    const next = new Set(this.expandedProductTypes());
+    if (next.has(productType)) {
+      next.delete(productType);
+    } else {
+      next.add(productType);
+    }
+    this.expandedProductTypes.set(next);
+  }
+
+  toggleExpandAllProducts(): void {
+    if (this.allProductGroupsExpanded()) {
+      this.expandedProductTypes.set(new Set());
+    } else {
+      this.expandedProductTypes.set(
+        new Set(this.groupedFilteredProducts().map((g) => g.product_type))
+      );
+    }
   }
 
   loadExpiringBatches(): void {
@@ -1171,9 +1209,13 @@ export class StoreOperationsHubComponent implements OnInit {
 
   private patchLocalProduct(productId: number, patch: Partial<StoreInventoryItem>): void {
     const cur = this.inventorySummary();
-    if (!cur) return;
-    const target = cur.available_products.find((p) => p.product_id === productId);
-    if (target) Object.assign(target, patch);
+    if (cur) {
+      const target = cur.available_products.find((p) => p.product_id === productId);
+      if (target) Object.assign(target, patch);
+    }
+    this.pagedProducts.set(
+      this.pagedProducts().map((p) => (p.product_id === productId ? { ...p, ...patch } : p))
+    );
   }
 
   onToggleDailyItem(item: StoreInventoryItem, event: Event): void {
