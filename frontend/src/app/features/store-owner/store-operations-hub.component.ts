@@ -1155,7 +1155,14 @@ export class StoreOperationsHubComponent implements OnInit {
     };
     this.route.paramMap.subscribe((params) => {
       const slug = params.get('tab') || 'products';
-      this.activeTab.set(tabMap[slug] || 'products');
+      const nextTab = tabMap[slug] || 'products';
+      this.activeTab.set(nextTab);
+      if (nextTab === 'products' || nextTab === 'low_stock') {
+        this.refreshInventoryPreserveCount();
+      } else if (nextTab === 'daily_auto') {
+        this.loadPurchaseOrders();
+        this.loadDailyQueue();
+      }
     });
 
     const user = this.auth.currentUser();
@@ -1217,6 +1224,21 @@ export class StoreOperationsHubComponent implements OnInit {
 
   loadNextInventoryPage(): void {
     this.loadPagedInventory(false);
+  }
+
+  refreshInventoryPreserveCount(): void {
+    const pageSize = Math.min(100, Math.max(25, this.pagedProducts().length));
+    this.api
+      .getStoreOwnerInventoryPaged(1, pageSize, this.inventorySearch(), this.inventoryFilter())
+      .subscribe({
+        next: (res) => {
+          this.pagedProducts.set(res.items);
+          this.pagedTotal.set(res.total);
+          this.pagedPage.set(Math.max(1, Math.ceil(res.items.length / 25)));
+          this.pagedHasMore.set(res.items.length < res.total);
+        },
+      });
+    this.loadInventory(true);
   }
 
   onInventorySearchChange(val: string): void {
@@ -1483,8 +1505,7 @@ export class StoreOperationsHubComponent implements OnInit {
       next: (updated) => {
         this.purchaseOrders.set(this.purchaseOrders().map((p) => (p.purchase_order_id === updated.purchase_order_id ? updated : p)));
         if (stage === 'received' || stage === 'paid') {
-          this.loadInventory();
-          this.loadPagedInventory(true);
+          this.refreshInventoryPreserveCount();
         }
         if (stage === 'paid') {
           this.downloadPoExcel(updated);
@@ -1530,12 +1551,7 @@ export class StoreOperationsHubComponent implements OnInit {
     if (!silent) this.loadingInv.set(true);
     this.api.getStoreOwnerInventory().subscribe({
       next: (summary) => {
-        if (silent && this.inventorySummary()) {
-          this.inventorySummary()!.low_stock_count = summary.low_stock_count;
-          this.inventorySummary()!.low_stock_products = summary.low_stock_products;
-        } else {
-          this.inventorySummary.set(summary);
-        }
+        this.inventorySummary.set(summary);
         const qtyMap: Record<number, number | undefined> = {};
         for (const item of summary.low_stock_products) qtyMap[item.product_id] = item.recommended_order_qty;
         this.restockQuantities.set(qtyMap);
