@@ -28,7 +28,7 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
       }
 
       <!-- Filters Bar -->
-      <section class="card">
+      <section class="card filter-card">
         <div class="filter-head">
           <div>
             <h2>Filter &amp; Search Store Orders</h2>
@@ -213,22 +213,25 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
   styles: [`
     .page { display: flex; flex-direction: column; gap: 1rem; }
     .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
-    h1 { margin: 0; font-size: 1.5rem; }
-    h2 { margin: 0 0 0.45rem; font-size: 1.15rem; }
+    h1 { margin: 0; font-size: 1.5rem; color: #0f172a; }
+    h2 { margin: 0 0 0.45rem; font-size: 1.15rem; color: #0f172a; }
     .sub { margin: 0 0 0.75rem; color: var(--text-muted); font-size: 0.9rem; }
+    .filter-card { border-top: 3px solid #0f766e; background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); }
     .filter-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap; }
-    .summary-badge { background: var(--surface-alt); color: var(--text); font-size: 0.82rem; font-weight: 600; padding: 0.35rem 0.75rem; border-radius: var(--radius-sm); }
+    .summary-badge { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; font-size: 0.82rem; font-weight: 600; padding: 0.35rem 0.75rem; border-radius: 999px; }
     .filters-row { display: flex; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
     .search-field { flex: 1 1 320px; min-width: 260px; margin-bottom: 0; }
     .status-field { flex: 0 1 280px; min-width: 230px; margin-bottom: 0; }
     .search-inline { display: flex; align-items: center; gap: 0.45rem; }
-    .bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 1rem; flex-wrap: wrap; }
+    .bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 1rem; flex-wrap: wrap; border-left: 3px solid #64748b; }
     .bulk-select-all { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; font-size: 0.88rem; cursor: pointer; }
     .bulk-actions { display: flex; gap: 0.5rem; }
-    .table-card { padding: 0.75rem 1rem; }
+    .table-card { padding: 0.75rem 1rem; border-top: 3px solid #334155; }
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 0.86rem; }
-    th, td { text-align: left; padding: 0.6rem 0.5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+    thead th { background: #f1f5f9; color: #334155; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    th, td { text-align: left; padding: 0.65rem 0.55rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+    tbody tr:hover { background: #f8fafc; }
     th.num, td.num { text-align: right; white-space: nowrap; }
     .col-check { width: 32px; text-align: center; }
     .ref { font-weight: 700; }

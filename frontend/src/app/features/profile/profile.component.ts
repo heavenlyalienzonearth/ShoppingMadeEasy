@@ -15,8 +15,11 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
       <h1>Profile &amp; Settings</h1>
 
       <div class="cards-grid">
-        <div class="card profile-card">
-          <h2>Account Details</h2>
+        <div class="card profile-card account-card">
+          <div class="card-head">
+            <h2>Account Details</h2>
+            <span class="pill-blue">Profile</span>
+          </div>
           @if (successMsg()) {
             <div class="alert alert-success">{{ successMsg() }}</div>
           }
@@ -55,8 +58,11 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
         </div>
 
         @if (auth.isStoreOwnerOrCoOwner()) {
-          <div class="card profile-card">
-            <h2>Healthy Lifestyle Pickup Reward</h2>
+          <div class="card profile-card eco-card">
+            <div class="card-head">
+              <h2>Healthy Lifestyle Pickup Reward</h2>
+              <span class="pill-eco">Eco Rewards</span>
+            </div>
             <p class="sub">
               Configure the wallet cashback percentage for customers who pick up their groceries in person
               ({{ minPct() }}% to {{ maxPct() }}%). Customers who walk or cycle earn an additional
@@ -132,11 +138,18 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
   `,
   styles: [`
     .page { display: flex; flex-direction: column; gap: 1.25rem; }
-    h1 { margin: 0; font-size: 1.5rem; }
-    h2 { margin: 0 0 0.65rem; font-size: 1.15rem; }
+    h1 { margin: 0; font-size: 1.5rem; color: #0f172a; }
+    h2 { margin: 0 0 0.65rem; font-size: 1.15rem; color: #0f172a; }
     .sub { margin: 0 0 1rem; color: var(--text-muted); font-size: 0.9rem; }
     .cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.25rem; }
     .profile-card { max-width: 100%; }
+    .account-card { border-top: 3px solid #2563eb; background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); }
+    .eco-card { border-top: 3px solid #059669; background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%); }
+    .eco-card input[type="range"] { accent-color: #059669; width: 100%; }
+    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }
+    .card-head h2 { margin: 0; }
+    .pill-blue { background: #dbeafe; color: #1d4ed8; font-size: 0.75rem; font-weight: 700; padding: 0.2rem 0.6rem; border-radius: 999px; }
+    .pill-eco { background: #d1fae5; color: #065f46; font-size: 0.75rem; font-weight: 700; padding: 0.2rem 0.6rem; border-radius: 999px; }
     .range-labels { display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--text-muted); }
     .daily-toggle { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.84rem; cursor: pointer; }
     .card-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
