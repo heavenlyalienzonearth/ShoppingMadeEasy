@@ -150,7 +150,7 @@ interface ProductGroup {
                     [class.active]="selectedCategoryId() === cat.category_id"
                     (click)="selectedCategoryId.set(cat.category_id); loadInventory()"
                   >
-                    {{ cat.category_name }} ({{ categoryCountMap()[cat.category_id] ?? 0 }})
+                    {{ cat.category_name }} ({{ categoryCountMap()[cat.category_id] || 0 }})
                   </button>
                 }
               </div>
