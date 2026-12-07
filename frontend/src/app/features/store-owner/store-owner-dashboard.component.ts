@@ -158,6 +158,16 @@ interface WsOrderEvent {
         >
           🖨 Print Accepted Orders ({{ acceptedOrdersCount() }})
         </button>
+        @if (auth.isStoreOwnerOrCoOwner()) {
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            (click)="downloadClosingPnlExcel()"
+            title="Download today's complete color-coded Profit & Loss Excel before closing"
+          >
+            🌙 Download Closing P&amp;L (.xlsx)
+          </button>
+        }
       </div>
 
       @if (activeView() === 'whatsapp') {
@@ -1339,6 +1349,22 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.errorMsg.set(err?.error?.error?.message || 'Unable to verify green travel.');
+      },
+    });
+  }
+
+  downloadClosingPnlExcel(): void {
+    this.api.downloadDailyClosingPnlExcel().subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `daily_closing_pnl_${new Date().toISOString().slice(0, 10)}.xlsx`;
+        a.click();
+        URL.revokeObjectURL(url);
+      },
+      error: (err) => {
+        this.errorMsg.set(err?.error?.error?.message || 'Unable to download Daily Closing P&L Excel.');
       },
     });
   }

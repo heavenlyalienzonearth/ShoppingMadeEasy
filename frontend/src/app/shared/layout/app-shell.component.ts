@@ -78,7 +78,7 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
                     </a>
                     <a routerLink="/store-hub/low-stock" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                       <span class="sub-ico ico-amber" aria-hidden="true">⚠️</span>
-                      <span>Low-Stock Alert &amp; Restock Invoice</span>
+                      <span>Low Stock &amp; Quick Restock</span>
                     </a>
                     <a routerLink="/store-hub/sales-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                       <span class="sub-ico ico-blue" aria-hidden="true">📊</span>
@@ -86,7 +86,7 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
                     </a>
                     <a routerLink="/store-hub/batches" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                       <span class="sub-ico ico-orange" aria-hidden="true">⏰</span>
-                      <span>Perishable Batch &amp; Expiry Alerts</span>
+                      <span>Expiring Soon (Next 5 Days)</span>
                     </a>
                     <a routerLink="/store-hub/profit-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                       <span class="sub-ico ico-teal" aria-hidden="true">💰</span>
@@ -102,7 +102,7 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
                     </a>
                     <a routerLink="/store-discontinuing" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                       <span class="sub-ico ico-rose" aria-hidden="true">🏷️</span>
-                      <span>Discontinuing Clearance Monitor</span>
+                      <span>Clearance &amp; Discontinued Items</span>
                     </a>
                   </div>
                 }

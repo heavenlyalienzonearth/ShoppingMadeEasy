@@ -30,7 +30,7 @@ interface DiscontinuingItem {
     <div class="page">
       <div class="page-head">
         <div>
-          <h1>🏷️ Discontinuing Products Clearance Monitor</h1>
+          <h1>🏷️ Clearance &amp; Discontinued Items</h1>
           <p class="sub">
             Continuously monitor manufacturer-discontinued products. Increase discount % if moving slow, and delete all product records once the shelf is empty.
           </p>
@@ -86,7 +86,7 @@ interface DiscontinuingItem {
       <section class="card">
         <div class="monitor-toolbar">
           <div>
-            <h2>Discontinuing Shelf Monitor ({{ filteredItems().length }})</h2>
+            <h2>Discontinuing Items on Clearance ({{ filteredItems().length }})</h2>
             <p class="muted">Search by product name, brand, or category and adjust discount % as needed.</p>
           </div>
           <div class="search-bar">

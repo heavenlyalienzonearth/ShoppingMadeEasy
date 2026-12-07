@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 import jwt
@@ -1223,4 +1223,22 @@ def purge_discontinued_product(
     store_id = _require_store_owner(current_user)
     return enterprise_ops_service.purge_discontinued_product(
         db, store_id=store_id, product_id=product_id, user=current_user
+    )
+
+
+@router.get("/store-owner/reports/daily-closing-pnl/excel")
+def download_daily_closing_pnl_excel(
+    report_date: date | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> Response:
+    store_id = _require_store_owner(current_user)
+    xlsx_bytes, filename = enterprise_ops_service.generate_daily_closing_pnl_excel(
+        db, store_id=store_id, settings=settings, report_date=report_date
+    )
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

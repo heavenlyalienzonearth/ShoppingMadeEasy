@@ -554,4 +554,12 @@ export class GroceryApiService {
       { responseType: 'blob' }
     );
   }
+
+  downloadDailyClosingPnlExcel(reportDate?: string): Observable<Blob> {
+    const query = reportDate ? `?report_date=${encodeURIComponent(reportDate)}` : '';
+    return this.http.get(
+      `${this.base}/store-owner/reports/daily-closing-pnl/excel${query}`,
+      { responseType: 'blob' }
+    );
+  }
 }

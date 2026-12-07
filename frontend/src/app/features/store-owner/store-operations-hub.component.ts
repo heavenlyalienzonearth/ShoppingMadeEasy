@@ -245,7 +245,7 @@ type HubTab =
           <section class="card">
             <div class="section-head">
               <div>
-                <h2>Low-Stock Alert &amp; Supplier Restock Invoice</h2>
+                <h2>Low Stock &amp; Quick Restock</h2>
                 <p class="sub">
                   Non-daily products below their per-product minimum stock limit. Adjust reorder quantities and generate a PDF invoice.
                 </p>
@@ -358,6 +358,7 @@ type HubTab =
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" (click)="downloadSalesPdf()">📄 Download Color PDF</button>
                 <button type="button" class="btn btn-secondary btn-sm" (click)="downloadSalesExcel()">📊 Download Color Excel (.xlsx)</button>
+                <button type="button" class="btn btn-primary btn-sm" (click)="downloadClosingPnlExcel()">🌙 Today's Closing P&amp;L (.xlsx)</button>
               </div>
             </div>
 
@@ -415,7 +416,7 @@ type HubTab =
           <section class="card">
             <div class="grid-toolbar">
               <div>
-                <h2>⏰ Perishable Batch &amp; Expiry Alerts (Next 5 Days)</h2>
+                <h2>⏰ Expiring Soon (Next 5 Days)</h2>
                 <p class="sub grid-sub">Track Milk, Paneer, and Produce batches expiring soon so you can discount or return them before wastage.</p>
               </div>
               <button type="button" class="btn btn-secondary btn-sm" (click)="showAddBatch.set(!showAddBatch())">
@@ -1353,6 +1354,12 @@ export class StoreOperationsHubComponent implements OnInit {
   downloadSalesExcel(): void {
     const p = this.salesPeriod();
     this.api.downloadItemSalesExcel(p).subscribe({ next: (blob) => this.triggerDownload(blob, `item_sales_report_${p}.xlsx`) });
+  }
+
+  downloadClosingPnlExcel(): void {
+    this.api.downloadDailyClosingPnlExcel().subscribe({
+      next: (blob) => this.triggerDownload(blob, `daily_closing_pnl_${new Date().toISOString().slice(0, 10)}.xlsx`),
+    });
   }
 
   loadPurchaseOrders(): void {

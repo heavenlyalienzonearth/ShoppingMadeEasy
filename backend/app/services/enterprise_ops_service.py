@@ -1,7 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
+from io import BytesIO
+from zoneinfo import ZoneInfo
+
+import openpyxl
+from openpyxl.styles import Alignment, Font, PatternFill
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, joinedload
@@ -641,3 +646,286 @@ def purge_discontinued_product(
         "product_name": prod_name,
         "product_row_deleted": product_deleted,
     }
+
+
+def generate_daily_closing_pnl_excel(
+    db: Session,
+    *,
+    store_id: int,
+    settings: Settings,
+    report_date: date | None = None,
+) -> tuple[bytes, str]:
+    """Generate a color-coded Daily Closing Profit & Loss Excel report for today."""
+    tz = ZoneInfo(settings.APP_TIMEZONE)
+    local_day = report_date or datetime.now(tz).date()
+    start_local = datetime(local_day.year, local_day.month, local_day.day, 0, 0, 0, tzinfo=tz)
+    end_local = start_local + timedelta(days=1)
+    start_utc = start_local.astimezone(timezone.utc)
+    end_utc = end_local.astimezone(timezone.utc)
+
+    store = db.scalar(select(Store).where(Store.StoreId == store_id))
+    store_name = store.StoreName if store else f"Store #{store_id}"
+
+    # Latest supplier buying cost per product
+    rate_rows = db.scalars(
+        select(SupplierProductRate)
+        .join(Supplier, SupplierProductRate.SupplierId == Supplier.SupplierId)
+        .where(Supplier.StoreId == store_id, SupplierProductRate.IsAvailable == True)  # noqa: E712
+    ).all()
+    cost_by_product: dict[int, Decimal] = {}
+    for r in rate_rows:
+        cur = cost_by_product.get(r.ProductId)
+        if cur is None or r.SupplierUnitPrice < cur:
+            cost_by_product[r.ProductId] = r.SupplierUnitPrice
+
+    # Today's qualifying orders
+    orders = db.scalars(
+        select(Order)
+        .options(
+            joinedload(Order.items)
+            .joinedload(OrderItem.product)
+            .joinedload(Product.category)
+        )
+        .where(
+            Order.StoreId == store_id,
+            Order.DeletedAtUtc.is_(None),
+            Order.Status.not_in(["draft", "cancelled"]),
+            Order.CreatedAtUtc >= start_utc,
+            Order.CreatedAtUtc < end_utc,
+        )
+    ).unique().all()
+
+    agg: dict[int, dict] = {}
+    total_rewards = Decimal("0.00")
+    total_units = 0
+    for o in orders:
+        total_rewards += Decimal(o.PickupRewardAmount or 0)
+        if o.GreenBonusStatus == "verified":
+            total_rewards += Decimal(o.GreenBonusAmount or 0)
+        for it in o.items:
+            p = it.product
+            pid = it.ProductId
+            total_units += it.Quantity
+            selling_unit = _quantize(Decimal(it.UnitPriceSnapshot))
+            buying_unit = _quantize(cost_by_product.get(pid, selling_unit * Decimal("0.75")))
+            line_rev = _quantize(Decimal(it.LineTotal))
+            line_cost = _quantize(buying_unit * it.Quantity)
+            if pid not in agg:
+                agg[pid] = {
+                    "product_name": f"{p.BrandName} — {it.ProductNameSnapshot}" if p else it.ProductNameSnapshot,
+                    "category_name": p.category.CategoryName if (p and p.category) else "General",
+                    "unit": it.UnitOfMeasureSnapshot,
+                    "qty": 0,
+                    "buying_unit": buying_unit,
+                    "selling_unit": selling_unit,
+                    "total_cost": Decimal("0.00"),
+                    "total_rev": Decimal("0.00"),
+                }
+            agg[pid]["qty"] += it.Quantity
+            agg[pid]["total_cost"] += line_cost
+            agg[pid]["total_rev"] += line_rev
+
+    # Today's wastage / expired or returned batches
+    waste_batches = db.scalars(
+        select(InventoryBatch)
+        .options(joinedload(InventoryBatch.product))
+        .where(
+            InventoryBatch.StoreId == store_id,
+            InventoryBatch.Status.in_(["returned", "expired"]),
+            InventoryBatch.ExpiryDateUtc >= start_utc,
+            InventoryBatch.ExpiryDateUtc < end_utc,
+        )
+    ).all()
+    wastage_rows: list[dict] = []
+    total_wastage = Decimal("0.00")
+    for wb in waste_batches:
+        unit_cost = cost_by_product.get(wb.ProductId, Decimal("0.00"))
+        if unit_cost <= Decimal("0.00"):
+            inv = db.scalar(
+                select(StoreInventory).where(
+                    StoreInventory.StoreId == store_id, StoreInventory.ProductId == wb.ProductId
+                )
+            )
+            if inv:
+                unit_cost = _quantize(Decimal(inv.UnitPrice) * Decimal("0.75"))
+        w_loss = _quantize(unit_cost * wb.RemainingQuantity)
+        total_wastage += w_loss
+        wastage_rows.append(
+            {
+                "name": f"{wb.product.BrandName} — {wb.product.ProductName} (Batch {wb.BatchNumber})",
+                "unit": wb.product.UnitOfMeasure,
+                "qty": wb.RemainingQuantity,
+                "unit_cost": unit_cost,
+                "loss": w_loss,
+                "status": wb.Status,
+            }
+        )
+
+    line_items = list(agg.values())
+    for row in line_items:
+        row["profit"] = _quantize(row["total_rev"] - row["total_cost"])
+        row["margin_pct"] = (
+            round((float(row["profit"]) / float(row["total_rev"])) * 100, 1)
+            if row["total_rev"] > 0
+            else 0.0
+        )
+    line_items.sort(key=lambda x: float(x["profit"]), reverse=True)
+
+    gross_rev = _quantize(sum((r["total_rev"] for r in line_items), Decimal("0.00")))
+    gross_cost = _quantize(sum((r["total_cost"] for r in line_items), Decimal("0.00")))
+    gross_profit = _quantize(gross_rev - gross_cost)
+    total_rewards = _quantize(total_rewards)
+    total_wastage = _quantize(total_wastage)
+    net_pnl = _quantize(gross_profit - total_wastage - total_rewards)
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Daily Closing P&L"
+
+    # Title banner
+    ws.merge_cells("A1:K1")
+    ws["A1"] = f"{store_name} — Daily Closing Profit & Loss Report ({local_day.isoformat()})"
+    ws["A1"].font = Font(name="Calibri", size=14, bold=True, color="FFFFFF")
+    ws["A1"].fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+    ws["A1"].alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 28
+
+    ws.merge_cells("A2:K2")
+    ws["A2"] = (
+        f"Generated: {datetime.now(tz).strftime('%Y-%m-%d %H:%M %Z')} | "
+        f"Orders: {len(orders)} | Units Sold: {total_units} | Currency: {settings.ORDER_CURRENCY}"
+    )
+    ws["A2"].font = Font(name="Calibri", size=10, italic=True, color="334155")
+    ws["A2"].fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
+
+    # P&L Executive Summary Block (rows 4..9)
+    summary_rows = [
+        ("Gross Sales Revenue", float(gross_rev), "DBEAFE", "1E40AF"),
+        ("Total Buying Cost (COGS)", float(gross_cost), "F1F5F9", "334155"),
+        ("Gross Profit on Sales", float(gross_profit), "DCFCE7" if gross_profit >= 0 else "FEE2E2", "166534" if gross_profit >= 0 else "991B1B"),
+        ("Less: Wastage / Expired / Returned Loss", float(-total_wastage), "FEE2E2" if total_wastage > 0 else "F8FAFC", "991B1B" if total_wastage > 0 else "475569"),
+        ("Less: Eco Pickup & Green Travel Rewards", float(-total_rewards), "FEF3C7" if total_rewards > 0 else "F8FAFC", "92400E" if total_rewards > 0 else "475569"),
+        (
+            "NET PROFIT / LOSS FOR TODAY",
+            float(net_pnl),
+            "DCFCE7" if net_pnl >= 0 else "FEE2E2",
+            "166534" if net_pnl >= 0 else "991B1B",
+        ),
+    ]
+    row_num = 4
+    for label, val, bg_hex, fg_hex in summary_rows:
+        ws.cell(row=row_num, column=1, value=label).font = Font(name="Calibri", size=11, bold=(row_num == 9), color=fg_hex)
+        val_cell = ws.cell(row=row_num, column=2, value=val)
+        val_cell.number_format = "#,##0.00"
+        val_cell.font = Font(name="Calibri", size=11, bold=True, color=fg_hex)
+        for c in (1, 2):
+            ws.cell(row=row_num, column=c).fill = PatternFill(start_color=bg_hex, end_color=bg_hex, fill_type="solid")
+        row_num += 1
+
+    # Table header on row 11
+    headers = [
+        "Product & Brand",
+        "Category",
+        "Unit",
+        "Qty Sold",
+        "Buying Cost / Unit",
+        "Selling Price / Unit",
+        "Total Buying Cost",
+        "Total Sales Revenue",
+        "Line Profit / Loss",
+        "Margin %",
+        "Color Explanation",
+    ]
+    header_row = 11
+    ws.append([])  # row 10 spacer
+    ws.append(headers)
+    hdr_fill = PatternFill(start_color="1E293B", end_color="1E293B", fill_type="solid")
+    hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    for col_idx in range(1, 12):
+        cell = ws.cell(row=header_row, column=col_idx)
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+        cell.alignment = Alignment(horizontal="right" if col_idx in {4, 5, 6, 7, 8, 9, 10} else "left", vertical="center")
+
+    def _tier_style(profit_val: Decimal, margin: float) -> tuple[str, str, str]:
+        if profit_val < Decimal("0.00"):
+            return "FEE2E2", "991B1B", "LOSS — Sold below buying cost"
+        if margin >= 25.0:
+            return "DCFCE7", "166534", "High Profit (>= 25% margin)"
+        if margin >= 10.0:
+            return "DBEAFE", "1E40AF", "Healthy Profit (10% - 24.9%)"
+        return "FEF3C7", "92400E", "Low Margin (< 10%)"
+
+    for item in line_items:
+        r_idx = ws.max_row + 1
+        bg_hex, fg_hex, explanation = _tier_style(item["profit"], item["margin_pct"])
+        ws.append([
+            item["product_name"],
+            item["category_name"],
+            item["unit"],
+            item["qty"],
+            float(item["buying_unit"]),
+            float(item["selling_unit"]),
+            float(item["total_cost"]),
+            float(item["total_rev"]),
+            float(item["profit"]),
+            f"{item['margin_pct']}%",
+            explanation,
+        ])
+        fill = PatternFill(start_color=bg_hex, end_color=bg_hex, fill_type="solid")
+        for col_idx in range(1, 12):
+            cell = ws.cell(row=r_idx, column=col_idx)
+            cell.fill = fill
+            if col_idx in {5, 6, 7, 8, 9}:
+                cell.number_format = "#,##0.00"
+            if col_idx in {9, 11}:
+                cell.font = Font(name="Calibri", size=10, bold=True, color=fg_hex)
+
+    # Wastage lines (if any)
+    for w in wastage_rows:
+        r_idx = ws.max_row + 1
+        ws.append([
+            w["name"],
+            "Wastage / Write-Off",
+            w["unit"],
+            w["qty"],
+            float(w["unit_cost"]),
+            0.0,
+            float(w["loss"]),
+            0.0,
+            float(-w["loss"]),
+            "-100.0%",
+            f"WASTAGE LOSS — Batch {w['status']}",
+        ])
+        w_fill = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+        for col_idx in range(1, 12):
+            cell = ws.cell(row=r_idx, column=col_idx)
+            cell.fill = w_fill
+            if col_idx in {5, 6, 7, 8, 9}:
+                cell.number_format = "#,##0.00"
+            if col_idx in {9, 11}:
+                cell.font = Font(name="Calibri", size=10, bold=True, color="991B1B")
+
+    # Color Legend at bottom
+    ws.append([])
+    legend_title_row = ws.max_row + 1
+    ws.cell(row=legend_title_row, column=1, value="Color Legend").font = Font(bold=True, size=10)
+    for bg_hex, fg_hex, desc in [
+        ("DCFCE7", "166534", "Green = High Profit (>= 25% margin) or Net Profit"),
+        ("DBEAFE", "1E40AF", "Blue = Healthy Profit (10% - 24.9% margin)"),
+        ("FEF3C7", "92400E", "Amber = Low Margin (< 10%) or Eco Rewards Deduction"),
+        ("FEE2E2", "991B1B", "Red = Loss (sold below cost) or Wastage Write-Off"),
+    ]:
+        lr = ws.max_row + 1
+        c = ws.cell(row=lr, column=1, value=desc)
+        c.fill = PatternFill(start_color=bg_hex, end_color=bg_hex, fill_type="solid")
+        c.font = Font(size=9, bold=True, color=fg_hex)
+
+    widths = [36, 18, 12, 10, 18, 18, 18, 20, 18, 12, 32]
+    for idx, width in enumerate(widths, start=1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(idx)].width = width
+
+    buf = BytesIO()
+    wb.save(buf)
+    filename = f"daily_closing_pnl_{local_day.strftime('%Y%m%d')}.xlsx"
+    return buf.getvalue(), filename
