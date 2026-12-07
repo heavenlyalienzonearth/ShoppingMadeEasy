@@ -25,9 +25,7 @@ type HubTab =
   | 'low_stock'
   | 'sales_report'
   | 'batches'
-  | 'profit_margin'
-  | 'dead_stock'
-  | 'wastage_report'
+  | 'profit_report'
   | 'daily_auto'
   | 'suppliers_audit';
 
@@ -482,177 +480,203 @@ type HubTab =
           </section>
         }
 
-        @case ('profit_margin') {
-          @if (profitReport(); as pr) {
-            <section class="card report-card report-profit">
-              <div class="section-head">
-                <div>
-                  <h2>💰 Profit Margin Report ({{ pr.days }} Days)</h2>
-                  <p class="sub">Compares Supplier Rate-Chart cost vs. Store Selling Price to show real profit per brand &amp; weight.</p>
-                </div>
-                <span class="badge-profit">Realized Profit</span>
-              </div>
-              <div class="kpi-strip">
-                <div class="kpi-box kpi-green">
-                  <span class="kpi-lbl">Total Realized Profit</span>
-                  <strong class="kpi-val">{{ pr.currency_code }} {{ pr.total_realized_profit | number:'1.2-2' }}</strong>
-                </div>
-                <div class="kpi-box kpi-slate">
-                  <span class="kpi-lbl">Products Analyzed</span>
-                  <strong class="kpi-val">{{ pr.margin_items.length }} SKUs</strong>
-                </div>
-              </div>
-              <div class="table-wrap pro-table-wrap">
-                <table class="pro-table">
-                  <thead>
-                    <tr>
-                      <th>Product &amp; Brand</th>
-                      <th>Unit</th>
-                      <th class="num-col">Supplier Cost</th>
-                      <th class="num-col">Selling Price</th>
-                      <th class="num-col">Unit Profit</th>
-                      <th class="num-col">Margin %</th>
-                      <th class="num-col">Sold ({{ pr.days }}d)</th>
-                      <th class="num-col">Realized Profit</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    @for (m of pr.margin_items; track m.product_id) {
-                      <tr class="pro-row">
-                        <td><strong>{{ m.brand_name }} — {{ m.product_name }}</strong></td>
-                        <td>{{ m.unit_of_measure }}</td>
-                        <td class="num-col">{{ pr.currency_code }} {{ m.supplier_cost | number:'1.2-2' }}</td>
-                        <td class="num-col">{{ pr.currency_code }} {{ m.selling_price | number:'1.2-2' }}</td>
-                        <td class="num-col">{{ pr.currency_code }} {{ m.unit_profit | number:'1.2-2' }}</td>
-                        <td class="num-col"><span class="ok-pill">{{ m.margin_pct }}%</span></td>
-                        <td class="num-col">{{ m.units_sold }}</td>
-                        <td class="num-col price-cell">{{ pr.currency_code }} {{ m.realized_profit | number:'1.2-2' }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          } @else {
-            <div class="card">Loading Profit Margin Report...</div>
-          }
-        }
+        @case ('profit_report') {
+          <div class="subtab-bar" role="tablist" aria-label="Profit Margin, Dead-Stock and Wastage Sub-tabs">
+            <button
+              type="button"
+              role="tab"
+              class="subtab-btn subtab-profit"
+              [class.active]="profitSubTab() === 'margin'"
+              (click)="profitSubTab.set('margin')"
+            >
+              💰 Profit Margin ({{ profitReport()?.margin_items?.length ?? 0 }})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="subtab-btn subtab-dead"
+              [class.active]="profitSubTab() === 'dead_stock'"
+              (click)="profitSubTab.set('dead_stock')"
+            >
+              📦 Dead-Stock ({{ profitReport()?.dead_stock_count ?? 0 }})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="subtab-btn subtab-waste"
+              [class.active]="profitSubTab() === 'wastage'"
+              (click)="profitSubTab.set('wastage')"
+            >
+              🗑️ Wastage ({{ profitReport()?.wastage_items?.length ?? 0 }})
+            </button>
+          </div>
 
-        @case ('dead_stock') {
           @if (profitReport(); as pr) {
-            <section class="card report-card report-dead">
-              <div class="section-head">
-                <div>
-                  <h2>📦 Dead-Stock &amp; Slow-Moving Capital ({{ pr.days }} Days)</h2>
-                  <p class="sub">Active shelf inventory with 0–1 units sold in the last {{ pr.days }} days, tying up working capital.</p>
-                </div>
-                <span class="badge-dead">Slow-Moving Capital</span>
-              </div>
-              <div class="kpi-strip">
-                <div class="kpi-box kpi-amber">
-                  <span class="kpi-lbl">Dead-Stock SKUs</span>
-                  <strong class="kpi-val">{{ pr.dead_stock_count }} SKUs</strong>
-                </div>
-                <div class="kpi-box kpi-amber">
-                  <span class="kpi-lbl">Capital Tied Up (at Cost)</span>
-                  <strong class="kpi-val">{{ pr.currency_code }} {{ pr.dead_stock_capital | number:'1.2-2' }}</strong>
-                </div>
-              </div>
-              @if (pr.dead_stock_items.length === 0) {
-                <p class="sub">Great news! No dead-stock items found for this period.</p>
-              } @else {
-                <div class="table-wrap pro-table-wrap">
-                  <table class="pro-table">
-                    <thead>
-                      <tr>
-                        <th>Product &amp; Brand</th>
-                        <th>Unit</th>
-                        <th class="num-col">In Stock</th>
-                        <th class="num-col">Sold ({{ pr.days }}d)</th>
-                        <th class="num-col">Supplier Cost</th>
-                        <th class="num-col">Selling Price</th>
-                        <th class="num-col">Tied-Up Capital</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (d of pr.dead_stock_items; track d.product_id) {
-                        <tr class="pro-row">
-                          <td><strong>{{ d.brand_name }} — {{ d.product_name }}</strong></td>
-                          <td>{{ d.unit_of_measure }}</td>
-                          <td class="num-col"><strong>{{ d.available_quantity }}</strong></td>
-                          <td class="num-col">{{ d.units_sold }}</td>
-                          <td class="num-col">{{ pr.currency_code }} {{ d.supplier_cost | number:'1.2-2' }}</td>
-                          <td class="num-col">{{ pr.currency_code }} {{ d.selling_price | number:'1.2-2' }}</td>
-                          <td class="num-col"><span class="warn-pill">{{ pr.currency_code }} {{ d.tied_up_capital | number:'1.2-2' }}</span></td>
+            @switch (profitSubTab()) {
+              @case ('margin') {
+                <section class="card report-card report-profit">
+                  <div class="section-head">
+                    <div>
+                      <h2>💰 Profit Margin Report ({{ pr.days }} Days)</h2>
+                      <p class="sub">Compares Supplier Rate-Chart cost vs. Store Selling Price to show real profit per brand &amp; weight.</p>
+                    </div>
+                    <span class="badge-profit">Realized Profit</span>
+                  </div>
+                  <div class="kpi-strip">
+                    <div class="kpi-box kpi-green">
+                      <span class="kpi-lbl">Total Realized Profit</span>
+                      <strong class="kpi-val">{{ pr.currency_code }} {{ pr.total_realized_profit | number:'1.2-2' }}</strong>
+                    </div>
+                    <div class="kpi-box kpi-slate">
+                      <span class="kpi-lbl">Products Analyzed</span>
+                      <strong class="kpi-val">{{ pr.margin_items.length }} SKUs</strong>
+                    </div>
+                  </div>
+                  <div class="table-wrap pro-table-wrap">
+                    <table class="pro-table">
+                      <thead>
+                        <tr>
+                          <th>Product &amp; Brand</th>
+                          <th>Unit</th>
+                          <th class="num-col">Supplier Cost</th>
+                          <th class="num-col">Selling Price</th>
+                          <th class="num-col">Unit Profit</th>
+                          <th class="num-col">Margin %</th>
+                          <th class="num-col">Sold ({{ pr.days }}d)</th>
+                          <th class="num-col">Realized Profit</th>
                         </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        @for (m of pr.margin_items; track m.product_id) {
+                          <tr class="pro-row">
+                            <td><strong>{{ m.brand_name }} — {{ m.product_name }}</strong></td>
+                            <td>{{ m.unit_of_measure }}</td>
+                            <td class="num-col">{{ pr.currency_code }} {{ m.supplier_cost | number:'1.2-2' }}</td>
+                            <td class="num-col">{{ pr.currency_code }} {{ m.selling_price | number:'1.2-2' }}</td>
+                            <td class="num-col">{{ pr.currency_code }} {{ m.unit_profit | number:'1.2-2' }}</td>
+                            <td class="num-col"><span class="ok-pill">{{ m.margin_pct }}%</span></td>
+                            <td class="num-col">{{ m.units_sold }}</td>
+                            <td class="num-col price-cell">{{ pr.currency_code }} {{ m.realized_profit | number:'1.2-2' }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
               }
-            </section>
-          } @else {
-            <div class="card">Loading Dead-Stock Report...</div>
-          }
-        }
 
-        @case ('wastage_report') {
-          @if (profitReport(); as pr) {
-            <section class="card report-card report-waste">
-              <div class="section-head">
-                <div>
-                  <h2>🗑️ Wastage &amp; Write-Off Report ({{ pr.days }} Days)</h2>
-                  <p class="sub">Expired or returned perishable batches and total cost lost to wastage.</p>
-                </div>
-                <span class="badge-waste">Wastage Cost</span>
-              </div>
-              <div class="kpi-strip">
-                <div class="kpi-box kpi-rose">
-                  <span class="kpi-lbl">Wasted Units</span>
-                  <strong class="kpi-val">{{ pr.wastage_units }} units</strong>
-                </div>
-                <div class="kpi-box kpi-rose">
-                  <span class="kpi-lbl">Total Wastage Cost</span>
-                  <strong class="kpi-val">{{ pr.currency_code }} {{ pr.wastage_cost | number:'1.2-2' }}</strong>
-                </div>
-              </div>
-              @if (!pr.wastage_items || pr.wastage_items.length === 0) {
-                <p class="sub">Zero wastage recorded! No expired or returned batches.</p>
-              } @else {
-                <div class="table-wrap pro-table-wrap">
-                  <table class="pro-table">
-                    <thead>
-                      <tr>
-                        <th>Product &amp; Brand</th>
-                        <th>Batch #</th>
-                        <th>Unit</th>
-                        <th>Status</th>
-                        <th>Expiry Date</th>
-                        <th class="num-col">Wasted Qty</th>
-                        <th class="num-col">Unit Cost</th>
-                        <th class="num-col">Wastage Cost</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (w of pr.wastage_items; track w.batch_id) {
-                        <tr class="pro-row">
-                          <td><strong>{{ w.brand_name }} — {{ w.product_name }}</strong></td>
-                          <td><code>{{ w.batch_number }}</code></td>
-                          <td>{{ w.unit_of_measure }}</td>
-                          <td><span class="low-pill">{{ w.status }}</span></td>
-                          <td>{{ w.expiry_date_utc | date:'mediumDate' }}</td>
-                          <td class="num-col">{{ w.remaining_quantity }}</td>
-                          <td class="num-col">{{ pr.currency_code }} {{ w.unit_cost | number:'1.2-2' }}</td>
-                          <td class="num-col"><span class="low-pill">{{ pr.currency_code }} {{ w.wastage_cost | number:'1.2-2' }}</span></td>
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </div>
+              @case ('dead_stock') {
+                <section class="card report-card report-dead">
+                  <div class="section-head">
+                    <div>
+                      <h2>📦 Dead-Stock &amp; Slow-Moving Capital ({{ pr.days }} Days)</h2>
+                      <p class="sub">Active shelf inventory with 0–1 units sold in the last {{ pr.days }} days, tying up working capital.</p>
+                    </div>
+                    <span class="badge-dead">Slow-Moving Capital</span>
+                  </div>
+                  <div class="kpi-strip">
+                    <div class="kpi-box kpi-amber">
+                      <span class="kpi-lbl">Dead-Stock SKUs</span>
+                      <strong class="kpi-val">{{ pr.dead_stock_count }} SKUs</strong>
+                    </div>
+                    <div class="kpi-box kpi-amber">
+                      <span class="kpi-lbl">Capital Tied Up (at Cost)</span>
+                      <strong class="kpi-val">{{ pr.currency_code }} {{ pr.dead_stock_capital | number:'1.2-2' }}</strong>
+                    </div>
+                  </div>
+                  @if (pr.dead_stock_items.length === 0) {
+                    <p class="sub">Great news! No dead-stock items found for this period.</p>
+                  } @else {
+                    <div class="table-wrap pro-table-wrap">
+                      <table class="pro-table">
+                        <thead>
+                          <tr>
+                            <th>Product &amp; Brand</th>
+                            <th>Unit</th>
+                            <th class="num-col">In Stock</th>
+                            <th class="num-col">Sold ({{ pr.days }}d)</th>
+                            <th class="num-col">Supplier Cost</th>
+                            <th class="num-col">Selling Price</th>
+                            <th class="num-col">Tied-Up Capital</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          @for (d of pr.dead_stock_items; track d.product_id) {
+                            <tr class="pro-row">
+                              <td><strong>{{ d.brand_name }} — {{ d.product_name }}</strong></td>
+                              <td>{{ d.unit_of_measure }}</td>
+                              <td class="num-col"><strong>{{ d.available_quantity }}</strong></td>
+                              <td class="num-col">{{ d.units_sold }}</td>
+                              <td class="num-col">{{ pr.currency_code }} {{ d.supplier_cost | number:'1.2-2' }}</td>
+                              <td class="num-col">{{ pr.currency_code }} {{ d.selling_price | number:'1.2-2' }}</td>
+                              <td class="num-col"><span class="warn-pill">{{ pr.currency_code }} {{ d.tied_up_capital | number:'1.2-2' }}</span></td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+                </section>
               }
-            </section>
+
+              @case ('wastage') {
+                <section class="card report-card report-waste">
+                  <div class="section-head">
+                    <div>
+                      <h2>🗑️ Wastage &amp; Write-Off Report ({{ pr.days }} Days)</h2>
+                      <p class="sub">Expired or returned perishable batches and total cost lost to wastage.</p>
+                    </div>
+                    <span class="badge-waste">Wastage Cost</span>
+                  </div>
+                  <div class="kpi-strip">
+                    <div class="kpi-box kpi-rose">
+                      <span class="kpi-lbl">Wasted Units</span>
+                      <strong class="kpi-val">{{ pr.wastage_units }} units</strong>
+                    </div>
+                    <div class="kpi-box kpi-rose">
+                      <span class="kpi-lbl">Total Wastage Cost</span>
+                      <strong class="kpi-val">{{ pr.currency_code }} {{ pr.wastage_cost | number:'1.2-2' }}</strong>
+                    </div>
+                  </div>
+                  @if (!pr.wastage_items || pr.wastage_items.length === 0) {
+                    <p class="sub">Zero wastage recorded! No expired or returned batches.</p>
+                  } @else {
+                    <div class="table-wrap pro-table-wrap">
+                      <table class="pro-table">
+                        <thead>
+                          <tr>
+                            <th>Product &amp; Brand</th>
+                            <th>Batch #</th>
+                            <th>Unit</th>
+                            <th>Status</th>
+                            <th>Expiry Date</th>
+                            <th class="num-col">Wasted Qty</th>
+                            <th class="num-col">Unit Cost</th>
+                            <th class="num-col">Wastage Cost</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          @for (w of pr.wastage_items; track w.batch_id) {
+                            <tr class="pro-row">
+                              <td><strong>{{ w.brand_name }} — {{ w.product_name }}</strong></td>
+                              <td><code>{{ w.batch_number }}</code></td>
+                              <td>{{ w.unit_of_measure }}</td>
+                              <td><span class="low-pill">{{ w.status }}</span></td>
+                              <td>{{ w.expiry_date_utc | date:'mediumDate' }}</td>
+                              <td class="num-col">{{ w.remaining_quantity }}</td>
+                              <td class="num-col">{{ pr.currency_code }} {{ w.unit_cost | number:'1.2-2' }}</td>
+                              <td class="num-col"><span class="low-pill">{{ pr.currency_code }} {{ w.wastage_cost | number:'1.2-2' }}</span></td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  }
+                </section>
+              }
+            }
           } @else {
-            <div class="card">Loading Wastage Report...</div>
+            <div class="card">Loading Profit Margin, Dead-Stock &amp; Wastage Report...</div>
           }
         }
 
@@ -1002,6 +1026,11 @@ type HubTab =
     .group-title { font-weight: 700; font-size: 0.95rem; color: #0f172a; }
     .group-count { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
     .prod-brand-indent { padding-left: 0.65rem; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+    .subtab-bar { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.25rem; }
+    .subtab-btn { border: 1px solid var(--border); background: #fff; padding: 0.5rem 0.95rem; border-radius: 8px; font-weight: 600; font-size: 0.85rem; cursor: pointer; color: #334155; transition: all 0.15s ease; }
+    .subtab-profit.active { background: #059669; color: #fff; border-color: #059669; }
+    .subtab-dead.active { background: #d97706; color: #fff; border-color: #d97706; }
+    .subtab-waste.active { background: #e11d48; color: #fff; border-color: #e11d48; }
     .report-profit { border-top: 3px solid #059669; background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%); }
     .report-dead { border-top: 3px solid #d97706; background: linear-gradient(180deg, #ffffff 0%, #fffbeb 100%); }
     .report-waste { border-top: 3px solid #e11d48; background: linear-gradient(180deg, #ffffff 0%, #fff1f2 100%); }
@@ -1026,6 +1055,7 @@ export class StoreOperationsHubComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
 
   readonly activeTab = signal<HubTab>('products');
+  readonly profitSubTab = signal<'margin' | 'dead_stock' | 'wastage'>('margin');
 
   readonly loadingInv = signal(false);
   readonly inventorySummary = signal<StoreOwnerInventorySummary | null>(null);
@@ -1118,9 +1148,7 @@ export class StoreOperationsHubComponent implements OnInit {
       'low-stock': 'low_stock',
       'sales-report': 'sales_report',
       batches: 'batches',
-      'profit-margin': 'profit_margin',
-      'dead-stock': 'dead_stock',
-      'wastage-report': 'wastage_report',
+      'profit-report': 'profit_report',
       'daily-auto': 'daily_auto',
       'suppliers-audit': 'suppliers_audit',
     };
