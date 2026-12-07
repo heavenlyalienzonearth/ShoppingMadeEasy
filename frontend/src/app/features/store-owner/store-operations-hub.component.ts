@@ -1482,8 +1482,13 @@ export class StoreOperationsHubComponent implements OnInit {
     this.api.advancePurchaseOrderStage(po.purchase_order_id, stage, paymentType, paymentTransactionDetails).subscribe({
       next: (updated) => {
         this.purchaseOrders.set(this.purchaseOrders().map((p) => (p.purchase_order_id === updated.purchase_order_id ? updated : p)));
-        if (stage === 'received') this.loadInventory();
-        if (stage === 'paid') this.downloadPoExcel(updated);
+        if (stage === 'received' || stage === 'paid') {
+          this.loadInventory();
+          this.loadPagedInventory(true);
+        }
+        if (stage === 'paid') {
+          this.downloadPoExcel(updated);
+        }
       },
       error: (err) => this.poError.set(err?.error?.error?.message || 'Unable to update purchase order stage.'),
     });
