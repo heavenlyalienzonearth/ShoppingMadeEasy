@@ -28,23 +28,24 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
       }
 
       <!-- Filters Bar -->
-      <section class="card filter-card">
+      <section class="card">
         <div class="filter-head">
           <div>
-            <h3>Filter &amp; Search Store Orders</h3>
-            <p class="muted">Filter by delivery status (including Delivered / Completed) or search by product name.</p>
+            <h2>Filter &amp; Search Store Orders</h2>
+            <p class="sub">Filter by delivery status (including Delivered / Completed) or search by product name.</p>
           </div>
-          <span class="badge-filter-pill">
+          <span class="summary-badge">
             Showing <strong>{{ filteredOrders().length }}</strong> of {{ orders().length }} orders · Total: <strong>INR {{ filteredTotal() | number:'1.2-2' }}</strong>
           </span>
         </div>
 
         <div class="filters-row">
-          <label class="pro-field search-field">
-            <span>Search by Product Name (or Order Ref)</span>
+          <div class="form-group search-field">
+            <label for="orders-prod-search">Search by Product Name (or Order Ref)</label>
             <div class="search-inline">
               <input
-                class="pro-input"
+                id="orders-prod-search"
+                class="form-control"
                 type="search"
                 [ngModel]="productSearch()"
                 (ngModelChange)="productSearch.set($event)"
@@ -56,12 +57,13 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
                 </button>
               }
             </div>
-          </label>
+          </div>
 
-          <label class="pro-field status-field">
-            <span>Filter by Status</span>
+          <div class="form-group status-field">
+            <label for="orders-status-filter">Filter by Status</label>
             <select
-              class="pro-select"
+              id="orders-status-filter"
+              class="form-control"
               [ngModel]="statusFilter()"
               (ngModelChange)="statusFilter.set($event)"
             >
@@ -73,7 +75,7 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
               <option value="ready">Ready ({{ statusCounts()['ready'] || 0 }})</option>
               <option value="cancelled">Cancelled ({{ statusCounts()['cancelled'] || 0 }})</option>
             </select>
-          </label>
+          </div>
         </div>
       </section>
 
@@ -211,32 +213,15 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
   styles: [`
     .page { display: flex; flex-direction: column; gap: 1rem; }
     .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
-    .sub { color: var(--text-muted); margin: 0.25rem 0 0; font-size: 0.9rem; }
-    .filter-card { border-left: 4px solid #0f766e; background: linear-gradient(180deg, #ffffff 0%, #f0fdfa 100%); }
+    h1 { margin: 0; font-size: 1.5rem; }
+    h2 { margin: 0 0 0.45rem; font-size: 1.15rem; }
+    .sub { margin: 0 0 0.75rem; color: var(--text-muted); font-size: 0.9rem; }
     .filter-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap; }
-    .filter-head h3 { margin: 0 0 0.2rem; font-size: 1.05rem; }
-    .badge-filter-pill { background: #ccfbf1; color: #115e59; font-size: 0.8rem; font-weight: 600; padding: 0.3rem 0.75rem; border-radius: 999px; }
-    .filters-row { display: flex; align-items: flex-end; gap: 0.85rem; flex-wrap: wrap; margin-top: 0.85rem; }
-    .pro-field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.8rem; font-weight: 600; color: #334155; }
-    .search-field { flex: 1 1 320px; min-width: 260px; }
-    .status-field { flex: 0 1 280px; min-width: 230px; }
+    .summary-badge { background: var(--surface-alt); color: var(--text); font-size: 0.82rem; font-weight: 600; padding: 0.35rem 0.75rem; border-radius: var(--radius-sm); }
+    .filters-row { display: flex; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
+    .search-field { flex: 1 1 320px; min-width: 260px; margin-bottom: 0; }
+    .status-field { flex: 0 1 280px; min-width: 230px; margin-bottom: 0; }
     .search-inline { display: flex; align-items: center; gap: 0.45rem; }
-    .pro-select, .pro-input {
-      width: 100%;
-      padding: 0.55rem 0.75rem;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      background: #ffffff;
-      color: #0f172a;
-      font-size: 0.88rem;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-      transition: border-color 0.15s ease, box-shadow 0.15s ease;
-    }
-    .pro-select:focus, .pro-input:focus {
-      outline: none;
-      border-color: #0f766e;
-      box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.15);
-    }
     .bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 1rem; flex-wrap: wrap; }
     .bulk-select-all { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; font-size: 0.88rem; cursor: pointer; }
     .bulk-actions { display: flex; gap: 0.5rem; }
