@@ -1354,3 +1354,90 @@ def generate_item_sales_excel(
     wb.save(buf)
     filename = f"item_sales_report_{period}_{datetime.now(timezone.utc).strftime('%Y%m%d')}.xlsx"
     return buf.getvalue(), filename
+
+
+def export_purchase_order_excel(
+    db: Session, store_id: int, purchase_order_id: int
+) -> tuple[bytes, str]:
+    po = db.scalar(
+        select(SupplierPurchaseOrder)
+        .options(
+            joinedload(SupplierPurchaseOrder.items)
+            .joinedload(SupplierPurchaseOrderItem.product)
+            .joinedload(Product.category)
+        )
+        .where(
+            SupplierPurchaseOrder.PurchaseOrderId == purchase_order_id,
+            SupplierPurchaseOrder.StoreId == store_id,
+            SupplierPurchaseOrder.IsDeleted == False,  # noqa: E712
+        )
+    )
+    if not po:
+        raise NotFoundError("Purchase Order not found for your store.", code="PO_NOT_FOUND")
+    if po.Status != "paid":
+        raise AppError(
+            "Refill Excel export is available once the Purchase Order is completed (paid).",
+            code="PO_NOT_COMPLETED",
+        )
+
+    prod_ids = [it.ProductId for it in po.items]
+    inv_map: dict[int, StoreInventory] = {}
+    if prod_ids:
+        invs = db.scalars(
+            select(StoreInventory).where(
+                StoreInventory.StoreId == store_id,
+                StoreInventory.ProductId.in_(prod_ids),
+            )
+        ).all()
+        inv_map = {inv.ProductId: inv for inv in invs}
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "InventoryUpload"
+    ws.append([
+        "action",
+        "product_name",
+        "product_type",
+        "brand_name",
+        "category_name",
+        "unit_of_measure",
+        "hsn_code",
+        "gst_rate_pct",
+        "quantity",
+        "unit_price",
+        "buying_price",
+        "is_seasonal",
+        "is_discontinuing",
+        "discount_pct",
+        "batch_number",
+        "expiry_date",
+        "description",
+    ])
+    for it in po.items:
+        prod = it.product
+        inv = inv_map.get(it.ProductId)
+        selling_price = float(inv.UnitPrice) if inv else float(it.UnitPriceSnapshot)
+        ws.append([
+            "update",
+            prod.ProductName if prod else it.ProductNameSnapshot,
+            (prod.ProductType or prod.ProductName) if prod else it.ProductNameSnapshot,
+            prod.BrandName if prod else "Standard",
+            prod.category.CategoryName if (prod and prod.category) else "Pantry",
+            it.UnitOfMeasureSnapshot,
+            it.HsnCodeSnapshot,
+            float(it.GstRatePctSnapshot),
+            it.OrderQuantity,
+            selling_price,
+            float(it.UnitPriceSnapshot),
+            "true" if (prod and prod.IsSeasonal) else "false",
+            "false",
+            0,
+            "",
+            "",
+            f"Refill from completed PO {po.InvoiceReference}",
+        ])
+
+    buf = BytesIO()
+    wb.save(buf)
+    filename = f"{po.InvoiceReference}_refill.xlsx"
+    return buf.getvalue(), filename

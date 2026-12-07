@@ -483,6 +483,23 @@ def advance_purchase_order_stage(
     )
 
 
+@router.get("/store-owner/purchase-orders/{purchase_order_id}/export-excel")
+def export_purchase_order_refill_excel(
+    purchase_order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    store_id = _require_store_owner(current_user)
+    xlsx_bytes, filename = inventory_admin_service.export_purchase_order_excel(
+        db, store_id=store_id, purchase_order_id=purchase_order_id
+    )
+    return Response(
+        content=xlsx_bytes,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
 @router.delete("/store-owner/purchase-orders/{purchase_order_id}")
 def delete_purchase_order(
     purchase_order_id: int,

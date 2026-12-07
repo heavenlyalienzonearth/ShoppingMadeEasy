@@ -821,6 +821,7 @@ type HubTab =
                           }
                           @if (po.status === 'paid') {
                             <span class="ok-pill">Completed</span>
+                            <button type="button" class="btn btn-primary btn-sm" (click)="downloadPoExcel(po)">⬇ Refill Excel (.xlsx)</button>
                             <button type="button" class="btn btn-danger-outline btn-sm" (click)="openDeletePoModal(po)">Delete</button>
                           }
                         </td>
@@ -1482,8 +1483,16 @@ export class StoreOperationsHubComponent implements OnInit {
       next: (updated) => {
         this.purchaseOrders.set(this.purchaseOrders().map((p) => (p.purchase_order_id === updated.purchase_order_id ? updated : p)));
         if (stage === 'received') this.loadInventory();
+        if (stage === 'paid') this.downloadPoExcel(updated);
       },
       error: (err) => this.poError.set(err?.error?.error?.message || 'Unable to update purchase order stage.'),
+    });
+  }
+
+  downloadPoExcel(po: SupplierPurchaseOrder): void {
+    this.api.downloadPurchaseOrderExcel(po.purchase_order_id).subscribe({
+      next: (blob) => this.triggerDownload(blob, `${po.invoice_reference}_refill.xlsx`),
+      error: (err) => this.poError.set(err?.error?.error?.message || 'Unable to download PO refill Excel.'),
     });
   }
 

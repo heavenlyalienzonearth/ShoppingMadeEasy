@@ -547,4 +547,11 @@ export class GroceryApiService {
   purgeDiscontinuedProduct(productId: number): Observable<any> {
     return this.http.delete<any>(`${this.base}/store-owner/discontinuing-products/${productId}`);
   }
+
+  downloadPurchaseOrderExcel(purchaseOrderId: number): Observable<Blob> {
+    return this.http.get(
+      `${this.base}/store-owner/purchase-orders/${purchaseOrderId}/export-excel`,
+      { responseType: 'blob' }
+    );
+  }
 }
