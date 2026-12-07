@@ -360,6 +360,48 @@ def seed_database(db: Session) -> dict[str, int]:
             db.add(owner)
             created_counts["store_owners"] += 1
 
+    # Seed SuperAdmin (platform owner)
+    super_admin_email = "superadmin@freshcart.example.com"
+    if not db.scalar(select(User).where(User.Email == super_admin_email)):
+        db.add(
+            User(
+                FullName="GreenBasket SuperAdmin",
+                Email=super_admin_email,
+                PasswordHash=hash_password("SuperAdmin1234!"),
+                Role="super_admin",
+                StoreId=None,
+                Timezone="Asia/Kolkata",
+                IsActive=True,
+            )
+        )
+        created_counts["super_admins"] = 1
+
+    # Seed one Supervisor per store (supports concurrent multi-system logins for that store)
+    supervisor_accounts = [
+        ("FreshMart Indiranagar", "Indiranagar Shift Supervisor", "supervisor.indiranagar@freshcart.example.com"),
+        ("DailyHarvest Domlur", "Domlur Shift Supervisor", "supervisor.domlur@freshcart.example.com"),
+        ("GreenBasket Ulsoor", "Ulsoor Shift Supervisor", "supervisor.ulsoor@freshcart.example.com"),
+        ("UrbanPantry Koramangala", "Koramangala Shift Supervisor", "supervisor.koramangala@freshcart.example.com"),
+        ("MetroFresh Whitefield", "Whitefield Shift Supervisor", "supervisor.whitefield@freshcart.example.com"),
+    ]
+    for store_name, full_name, email in supervisor_accounts:
+        store = store_map.get(store_name)
+        if not store:
+            continue
+        if not db.scalar(select(User).where(User.Email == email)):
+            db.add(
+                User(
+                    FullName=full_name,
+                    Email=email,
+                    PasswordHash=hash_password("Supervisor1234!"),
+                    Role="supervisor",
+                    StoreId=store.StoreId,
+                    Timezone="Asia/Kolkata",
+                    IsActive=True,
+                )
+            )
+            created_counts["supervisors"] = created_counts.get("supervisors", 0) + 1
+
     # Seed sample near-expiry perishable batches for FreshMart Indiranagar if none exist
     from datetime import datetime, timedelta, timezone
     from app.models import InventoryBatch

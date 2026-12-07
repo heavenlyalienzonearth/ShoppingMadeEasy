@@ -128,6 +128,25 @@ export class GroceryApiService {
     return this.http.patch<Order>(`${this.base}/store-owner/orders/${orderId}/status`, { status });
   }
 
+  deleteStoreOrder(
+    orderId: number
+  ): Observable<{ deleted_order_id: number; order_reference: string; previous_status: string }> {
+    return this.http.delete<{
+      deleted_order_id: number;
+      order_reference: string;
+      previous_status: string;
+    }>(`${this.base}/store-owner/orders/${orderId}`);
+  }
+
+  bulkDeleteStoreOrders(
+    orderIds: number[]
+  ): Observable<{ deleted_count: number; deleted_order_ids: number[] }> {
+    return this.http.post<{ deleted_count: number; deleted_order_ids: number[] }>(
+      `${this.base}/store-owner/orders/bulk-delete`,
+      { order_ids: orderIds }
+    );
+  }
+
   updateStoreSettings(
     pickupRewardPct: number,
     supplierName?: string,
@@ -429,5 +448,83 @@ export class GroceryApiService {
       `${this.base}/store-owner/suppliers/sync-emails`,
       {}
     );
+  }
+
+  // --- Store Owner Team Management (Owner & Co-Owner only) ---
+  getStoreTeam(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.base}/store-owner/team`);
+  }
+
+  addStoreTeamMember(payload: {
+    full_name: string;
+    email: string;
+    password: string;
+    role: string;
+    phone_number?: string | null;
+    co_owner_relationship?: string | null;
+    age_confirmed_18_plus?: boolean;
+  }): Observable<any> {
+    return this.http.post<any>(`${this.base}/store-owner/team`, payload);
+  }
+
+  updateStoreTeamMember(
+    userId: number,
+    payload: {
+      full_name?: string;
+      role?: string;
+      phone_number?: string | null;
+      co_owner_relationship?: string | null;
+      age_confirmed_18_plus?: boolean;
+      is_active?: boolean;
+      password?: string | null;
+    }
+  ): Observable<any> {
+    return this.http.patch<any>(`${this.base}/store-owner/team/${userId}`, payload);
+  }
+
+  deleteStoreTeamMember(userId: number): Observable<{ deleted_user_id: number; role: string }> {
+    return this.http.delete<{ deleted_user_id: number; role: string }>(
+      `${this.base}/store-owner/team/${userId}`
+    );
+  }
+
+  transferSupervisorRole(fromUserId: number, toUserId: number): Observable<any> {
+    return this.http.post<any>(`${this.base}/store-owner/team/transfer-supervisor`, {
+      from_user_id: fromUserId,
+      to_user_id: toUserId,
+    });
+  }
+
+  // --- SuperAdmin Store & Owner Onboarding ---
+  getSuperAdminStores(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.base}/super-admin/stores`);
+  }
+
+  createSuperAdminStore(payload: {
+    store_name: string;
+    address: string;
+    area: string;
+    city: string;
+    opening_hours?: string | null;
+    gstin?: string | null;
+    whatsapp_number?: string | null;
+    pickup_reward_pct?: number;
+    owner_full_name?: string | null;
+    owner_email?: string | null;
+    owner_password?: string | null;
+    owner_phone?: string | null;
+  }): Observable<any> {
+    return this.http.post<any>(`${this.base}/super-admin/stores`, payload);
+  }
+
+  addStoreOwnerBySuperAdmin(
+    storeId: number,
+    payload: { full_name: string; email: string; password: string; phone_number?: string | null }
+  ): Observable<any> {
+    return this.http.post<any>(`${this.base}/super-admin/stores/${storeId}/owners`, payload);
+  }
+
+  removeStoreOwnerBySuperAdmin(storeId: number, userId: number): Observable<any> {
+    return this.http.delete<any>(`${this.base}/super-admin/stores/${storeId}/owners/${userId}`);
   }
 }

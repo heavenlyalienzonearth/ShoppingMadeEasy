@@ -43,6 +43,8 @@ class UserResponse(BaseModel):
     email: str
     role: str
     store_id: int | None = None
+    co_owner_relationship: str | None = None
+    age_confirmed_18_plus: bool = False
     store_name: str | None = None
     store_pickup_reward_pct: Decimal | None = None
     store_supplier_name: str | None = None

@@ -24,6 +24,8 @@ class User(Base):
     StoreId: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("Stores.StoreId"), nullable=True, index=True
     )
+    CoOwnerRelationship: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    AgeConfirmed18Plus: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     Timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     PhoneNumber: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
     WhatsAppOptIn: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

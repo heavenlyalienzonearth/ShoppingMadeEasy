@@ -20,7 +20,7 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
           ☰ Menu
         </button>
         <span class="brand-title">GreenBasket</span>
-        @if (auth.currentUser()?.role !== 'store_owner') {
+        @if (!auth.isStoreOperator() && !auth.isSuperAdmin()) {
           <a routerLink="/new-order" class="btn btn-primary btn-sm">+ New Order</a>
         }
       </header>
@@ -31,16 +31,36 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
           <div>
             <div class="brand-name">GreenBasket</div>
             <div class="brand-sub">
-              {{ auth.currentUser()?.role === 'store_owner' ? 'Store Owner Portal' : 'Healthier You. Greener Earth.' }}
+              @if (auth.isSuperAdmin()) {
+                SuperAdmin Console
+              } @else if (auth.isStoreOperator()) {
+                Store Operations Portal
+              } @else {
+                Healthier You. Greener Earth.
+              }
             </div>
           </div>
         </div>
 
-        @if (auth.currentUser()?.role === 'store_owner') {
+        @if (auth.isSuperAdmin()) {
+          <nav class="nav-links">
+            <a routerLink="/super-admin" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+              🛡 Stores &amp; Owners
+            </a>
+            <a routerLink="/profile" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+              Profile &amp; Settings
+            </a>
+          </nav>
+        } @else if (auth.isStoreOperator()) {
           <nav class="nav-links">
             <a routerLink="/store-dashboard" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
               🔔 Live Store Orders
             </a>
+            @if (auth.isStoreOwnerOrCoOwner()) {
+              <a routerLink="/store-team" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                👥 Team &amp; Roles
+              </a>
+            }
             <a routerLink="/profile" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
               Profile &amp; Settings
             </a>

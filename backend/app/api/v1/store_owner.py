@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 import jwt
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.api.deps import get_current_user
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, ForbiddenError, NotFoundError
-from app.core.security import decode_access_token
+from app.core.security import decode_access_token, hash_password
 from app.db.session import get_db
 from app.models import Order, Store, User, WalletTransaction
 from app.schemas.order import OrderResponse
@@ -40,6 +40,10 @@ ALLOWED_STORE_STATUSES = {"placed", "preparing", "ready", "completed"}
 
 class StoreOrderStatusUpdate(BaseModel):
     status: str
+
+
+class BulkDeleteOrdersRequest(BaseModel):
+    order_ids: list[int] = Field(..., min_length=1)
 
 
 class StoreSettingsUpdateRequest(BaseModel):
@@ -85,9 +89,20 @@ class SupplierInvoiceRequest(BaseModel):
     items: list[SupplierInvoiceItemInput] = Field(..., min_length=1)
 
 
+OWNER_ROLES = {"store_owner", "co_owner"}
+STORE_OPERATOR_ROLES = {"store_owner", "co_owner", "supervisor"}
+TEAM_MANAGEABLE_ROLES = {"supervisor", "co_owner", "store_staff"}
+
+
 def _require_store_owner(user: User) -> int:
-    if user.Role != "store_owner" or user.StoreId is None:
-        raise ForbiddenError("Store owner access required.")
+    if user.Role not in OWNER_ROLES or user.StoreId is None:
+        raise ForbiddenError("Store owner or co-owner access required.")
+    return user.StoreId
+
+
+def _require_store_operator(user: User) -> int:
+    if user.Role not in STORE_OPERATOR_ROLES or user.StoreId is None:
+        raise ForbiddenError("Store operator access required.")
     return user.StoreId
 
 
@@ -96,7 +111,7 @@ def list_store_orders(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[OrderResponse]:
-    store_id = _require_store_owner(current_user)
+    store_id = _require_store_operator(current_user)
     orders = db.scalars(
         select(Order)
         .options(joinedload(Order.store), joinedload(Order.items))
@@ -119,7 +134,7 @@ async def update_store_order_status(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> OrderResponse:
-    store_id = _require_store_owner(current_user)
+    store_id = _require_store_operator(current_user)
     if payload.status not in ALLOWED_STORE_STATUSES:
         raise AppError("Invalid order status.", code="INVALID_ORDER_STATUS")
 
@@ -152,6 +167,93 @@ async def update_store_order_status(
             phone_number_id=order.store.WhatsAppPhoneNumberId,
         )
     return res
+
+
+@router.delete("/store-owner/orders/{order_id}")
+async def delete_store_order(
+    order_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Allow store owner to delete an order irrespective of delivery status."""
+    store_id = _require_store_owner(current_user)
+    order = db.scalar(
+        select(Order).where(
+            Order.OrderId == order_id,
+            Order.StoreId == store_id,
+            Order.DeletedAtUtc.is_(None),
+        )
+    )
+    if not order:
+        raise NotFoundError("Order not found for your store.", code="ORDER_NOT_FOUND")
+
+    now = datetime.now(timezone.utc)
+    previous_status = order.Status
+    order.DeletedAtUtc = now
+    order.UpdatedAtUtc = now
+    enterprise_ops_service.record_audit_log(
+        db,
+        store_id=store_id,
+        user=current_user,
+        action_type="delete_order",
+        entity_type="Order",
+        entity_id=order.OrderId,
+        details=f"Deleted order {order.OrderReference} (status was {previous_status})",
+    )
+    await notification_manager.broadcast_to_store(
+        store_id, "order_deleted", {"order_id": order.OrderId}
+    )
+    return {
+        "deleted_order_id": order.OrderId,
+        "order_reference": order.OrderReference,
+        "previous_status": previous_status,
+    }
+
+
+@router.post("/store-owner/orders/bulk-delete")
+async def bulk_delete_store_orders(
+    payload: BulkDeleteOrdersRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Allow store owner to delete multiple orders at once irrespective of delivery status."""
+    store_id = _require_store_owner(current_user)
+    unique_ids = list(dict.fromkeys(payload.order_ids))
+    orders = db.scalars(
+        select(Order).where(
+            Order.OrderId.in_(unique_ids),
+            Order.StoreId == store_id,
+            Order.DeletedAtUtc.is_(None),
+        )
+    ).all()
+    if not orders:
+        raise NotFoundError("No matching active orders found for your store.", code="ORDER_NOT_FOUND")
+
+    now = datetime.now(timezone.utc)
+    deleted_ids: list[int] = []
+    deleted_refs: list[str] = []
+    for order in orders:
+        order.DeletedAtUtc = now
+        order.UpdatedAtUtc = now
+        deleted_ids.append(order.OrderId)
+        deleted_refs.append(order.OrderReference)
+
+    enterprise_ops_service.record_audit_log(
+        db,
+        store_id=store_id,
+        user=current_user,
+        action_type="bulk_delete_orders",
+        entity_type="Order",
+        entity_id=None,
+        details=f"Bulk deleted {len(deleted_ids)} orders: {', '.join(deleted_refs[:10])}",
+    )
+    await notification_manager.broadcast_to_store(
+        store_id, "orders_bulk_deleted", {"order_ids": deleted_ids}
+    )
+    return {
+        "deleted_count": len(deleted_ids),
+        "deleted_order_ids": deleted_ids,
+    }
 
 
 @router.get("/store-owner/inventory")
@@ -494,7 +596,7 @@ async def verify_green_travel(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> OrderResponse:
-    store_id = _require_store_owner(current_user)
+    store_id = _require_store_operator(current_user)
     order = db.scalar(
         select(Order)
         .options(joinedload(Order.store), joinedload(Order.items))
@@ -561,7 +663,7 @@ async def store_orders_ws(
         return
 
     user = db.scalar(select(User).where(User.UserId == user_id, User.IsActive == True))  # noqa: E712
-    if not user or user.Role != "store_owner" or user.StoreId is None:
+    if not user or user.Role not in STORE_OPERATOR_ROLES or user.StoreId is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     store_id = user.StoreId
@@ -593,7 +695,7 @@ def list_whatsapp_requests(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict]:
-    store_id = _require_store_owner(current_user)
+    store_id = _require_store_operator(current_user)
     return whatsapp_order_service.list_whatsapp_requests(db, store_id=store_id)
 
 
@@ -604,7 +706,7 @@ async def simulate_whatsapp_request(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict:
-    store_id = _require_store_owner(current_user)
+    store_id = _require_store_operator(current_user)
     wa_req = whatsapp_order_service.create_whatsapp_order_request(
         db,
         store_id=store_id,
@@ -625,7 +727,7 @@ async def accept_whatsapp_request(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict:
-    store_id = _require_store_owner(current_user)
+    store_id = _require_store_operator(current_user)
     result = whatsapp_order_service.accept_whatsapp_request(
         db,
         store_id=store_id,
@@ -653,7 +755,7 @@ def cancel_whatsapp_request(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> dict:
-    store_id = _require_store_owner(current_user)
+    store_id = _require_store_operator(current_user)
     return whatsapp_order_service.cancel_whatsapp_request(
         db,
         store_id=store_id,
@@ -819,3 +921,244 @@ def list_audit_logs(
     return enterprise_ops_service.list_audit_logs(
         db, store_id=store_id, page=page, page_size=page_size
     )
+
+
+class StoreTeamMemberCreateRequest(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=150)
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+    role: str = Field(..., pattern="^(supervisor|co_owner|store_staff)$")
+    phone_number: str | None = Field(default=None, max_length=24)
+    co_owner_relationship: str | None = Field(default=None, max_length=64)
+    age_confirmed_18_plus: bool = False
+
+
+class StoreTeamMemberUpdateRequest(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=150)
+    role: str | None = Field(default=None, pattern="^(supervisor|co_owner|store_staff)$")
+    phone_number: str | None = Field(default=None, max_length=24)
+    co_owner_relationship: str | None = Field(default=None, max_length=64)
+    age_confirmed_18_plus: bool | None = None
+    is_active: bool | None = None
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
+class TransferSupervisorRoleRequest(BaseModel):
+    from_user_id: int = Field(..., ge=1)
+    to_user_id: int = Field(..., ge=1)
+
+
+def _to_team_member_dict(u: User) -> dict:
+    return {
+        "user_id": u.UserId,
+        "full_name": u.FullName,
+        "email": u.Email,
+        "role": u.Role,
+        "store_id": u.StoreId,
+        "phone_number": u.PhoneNumber,
+        "co_owner_relationship": u.CoOwnerRelationship,
+        "age_confirmed_18_plus": u.AgeConfirmed18Plus,
+        "is_active": u.IsActive,
+        "created_at_utc": u.CreatedAtUtc.isoformat() if u.CreatedAtUtc else None,
+    }
+
+
+def _validate_co_owner_fields(role: str, relationship: str | None, age_confirmed: bool) -> None:
+    if role == "co_owner":
+        if not relationship or not relationship.strip():
+            raise AppError(
+                "Please specify relationship (e.g. Wife / Spouse, Best Friend, Adult Child 18+).",
+                code="RELATIONSHIP_REQUIRED",
+            )
+        if not age_confirmed:
+            raise AppError(
+                "Co-Owner must be confirmed 18+ years old.",
+                code="AGE_CONFIRMATION_REQUIRED",
+            )
+
+
+@router.get("/store-owner/team")
+def list_store_team(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    store_id = _require_store_owner(current_user)
+    users = db.scalars(
+        select(User)
+        .where(
+            User.StoreId == store_id,
+            User.Role.in_(["store_owner", "co_owner", "supervisor", "store_staff"]),
+        )
+        .order_by(User.Role.asc(), User.FullName.asc())
+    ).all()
+    return [_to_team_member_dict(u) for u in users]
+
+
+@router.post("/store-owner/team", status_code=status.HTTP_201_CREATED)
+def add_store_team_member(
+    payload: StoreTeamMemberCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    _validate_co_owner_fields(
+        payload.role, payload.co_owner_relationship, payload.age_confirmed_18_plus
+    )
+    email = payload.email.strip().lower()
+    if db.scalar(select(User).where(User.Email == email)):
+        raise AppError("An account with this email already exists.", code="EMAIL_EXISTS")
+
+    member = User(
+        FullName=payload.full_name.strip(),
+        Email=email,
+        PasswordHash=hash_password(payload.password),
+        Role=payload.role,
+        StoreId=store_id,
+        PhoneNumber=payload.phone_number.strip() if payload.phone_number else None,
+        CoOwnerRelationship=(
+            payload.co_owner_relationship.strip()
+            if payload.role == "co_owner" and payload.co_owner_relationship
+            else None
+        ),
+        AgeConfirmed18Plus=payload.age_confirmed_18_plus if payload.role == "co_owner" else False,
+        Timezone=current_user.Timezone or "Asia/Kolkata",
+        IsActive=True,
+    )
+    db.add(member)
+    db.commit()
+    db.refresh(member)
+    enterprise_ops_service.record_audit_log(
+        db,
+        store_id=store_id,
+        user=current_user,
+        action_type="add_team_member",
+        entity_type="User",
+        entity_id=member.UserId,
+        details=f"Added {member.Role} {member.FullName} ({member.Email})",
+    )
+    return _to_team_member_dict(member)
+
+
+@router.patch("/store-owner/team/{user_id}")
+def update_store_team_member(
+    user_id: int,
+    payload: StoreTeamMemberUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    member = db.scalar(select(User).where(User.UserId == user_id, User.StoreId == store_id))
+    if not member or member.Role not in TEAM_MANAGEABLE_ROLES:
+        raise NotFoundError("Team member not found for your store.", code="TEAM_MEMBER_NOT_FOUND")
+
+    target_role = payload.role if payload.role is not None else member.Role
+    target_rel = (
+        payload.co_owner_relationship
+        if payload.co_owner_relationship is not None
+        else member.CoOwnerRelationship
+    )
+    target_age = (
+        payload.age_confirmed_18_plus
+        if payload.age_confirmed_18_plus is not None
+        else member.AgeConfirmed18Plus
+    )
+    _validate_co_owner_fields(target_role, target_rel, target_age)
+
+    if payload.full_name is not None:
+        member.FullName = payload.full_name.strip()
+    if payload.phone_number is not None:
+        member.PhoneNumber = payload.phone_number.strip() or None
+    member.Role = target_role
+    if target_role == "co_owner":
+        member.CoOwnerRelationship = target_rel.strip() if target_rel else None
+        member.AgeConfirmed18Plus = bool(target_age)
+    else:
+        member.CoOwnerRelationship = None
+        member.AgeConfirmed18Plus = False
+    if payload.is_active is not None:
+        member.IsActive = payload.is_active
+    if payload.password:
+        member.PasswordHash = hash_password(payload.password)
+
+    db.commit()
+    db.refresh(member)
+    enterprise_ops_service.record_audit_log(
+        db,
+        store_id=store_id,
+        user=current_user,
+        action_type="update_team_member",
+        entity_type="User",
+        entity_id=member.UserId,
+        details=f"Updated {member.FullName}: role={member.Role}, active={member.IsActive}",
+    )
+    return _to_team_member_dict(member)
+
+
+@router.delete("/store-owner/team/{user_id}")
+def delete_store_team_member(
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    if user_id == current_user.UserId:
+        raise AppError("You cannot delete your own account.", code="CANNOT_DELETE_SELF")
+    member = db.scalar(select(User).where(User.UserId == user_id, User.StoreId == store_id))
+    if not member or member.Role not in TEAM_MANAGEABLE_ROLES:
+        raise NotFoundError("Team member not found for your store.", code="TEAM_MEMBER_NOT_FOUND")
+
+    name = member.FullName
+    role = member.Role
+    db.delete(member)
+    db.commit()
+    enterprise_ops_service.record_audit_log(
+        db,
+        store_id=store_id,
+        user=current_user,
+        action_type="delete_team_member",
+        entity_type="User",
+        entity_id=user_id,
+        details=f"Deleted {role} {name}",
+    )
+    return {"deleted_user_id": user_id, "role": role}
+
+
+@router.post("/store-owner/team/transfer-supervisor")
+def transfer_supervisor_role(
+    payload: TransferSupervisorRoleRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Remove supervisor role from one user and assign it to another user in the same store."""
+    store_id = _require_store_owner(current_user)
+    if payload.from_user_id == payload.to_user_id:
+        raise AppError("Source and target users must be different.", code="INVALID_TRANSFER")
+
+    from_user = db.scalar(
+        select(User).where(User.UserId == payload.from_user_id, User.StoreId == store_id)
+    )
+    to_user = db.scalar(
+        select(User).where(User.UserId == payload.to_user_id, User.StoreId == store_id)
+    )
+    if not from_user or from_user.Role != "supervisor":
+        raise NotFoundError("Source supervisor not found in your store.", code="SUPERVISOR_NOT_FOUND")
+    if not to_user or to_user.Role not in {"store_staff", "supervisor"}:
+        raise NotFoundError("Target staff member not found in your store.", code="TARGET_USER_NOT_FOUND")
+
+    from_user.Role = "store_staff"
+    to_user.Role = "supervisor"
+    to_user.IsActive = True
+    db.commit()
+    enterprise_ops_service.record_audit_log(
+        db,
+        store_id=store_id,
+        user=current_user,
+        action_type="transfer_supervisor_role",
+        entity_type="User",
+        entity_id=to_user.UserId,
+        details=f"Transferred supervisor role from {from_user.FullName} to {to_user.FullName}",
+    )
+    return {
+        "from_user": _to_team_member_dict(from_user),
+        "to_user": _to_team_member_dict(to_user),
+    }

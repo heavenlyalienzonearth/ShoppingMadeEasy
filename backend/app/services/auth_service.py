@@ -72,6 +72,8 @@ def to_user_response(user: User, settings: Settings) -> UserResponse:
         email=user.Email,
         role=user.Role,
         store_id=user.StoreId,
+        co_owner_relationship=user.CoOwnerRelationship,
+        age_confirmed_18_plus=user.AgeConfirmed18Plus,
         store_name=store_name,
         store_pickup_reward_pct=store_pickup_pct,
         store_supplier_name=store_supplier_name,

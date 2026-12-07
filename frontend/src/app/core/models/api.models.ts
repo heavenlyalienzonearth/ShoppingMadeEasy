@@ -24,6 +24,8 @@ export interface User {
   email: string;
   role: string;
   store_id: number | null;
+  co_owner_relationship?: string | null;
+  age_confirmed_18_plus?: boolean;
   store_name?: string | null;
   store_pickup_reward_pct?: number | null;
   store_supplier_name?: string | null;

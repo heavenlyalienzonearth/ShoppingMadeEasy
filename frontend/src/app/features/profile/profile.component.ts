@@ -68,7 +68,7 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
           </form>
         </div>
 
-        @if (auth.currentUser()?.role === 'store_owner') {
+        @if (auth.isStoreOwnerOrCoOwner()) {
           <div class="card profile-card">
             <h2>Healthy Lifestyle Pickup Reward</h2>
             <p class="sub">
@@ -138,7 +138,7 @@ import { GroceryApiService } from '../../core/services/grocery-api.service';
         }
       </div>
 
-      @if (auth.currentUser()?.role === 'store_owner') {
+      @if (auth.isStoreOwnerOrCoOwner()) {
         <section class="card">
           <div class="grid-toolbar">
             <div>
@@ -1450,7 +1450,7 @@ export class ProfileComponent implements OnInit {
       if (user.store_supplier_email) {
         this.supplierEmail.set(user.store_supplier_email);
       }
-      if (user.role === 'store_owner') {
+      if (user.role === 'store_owner' || user.role === 'co_owner') {
         this.loadInventory();
         this.loadPagedInventory(true);
         this.loadPurchaseOrders();

@@ -1,5 +1,12 @@
 import { Routes } from '@angular/router';
-import { authGuard, customerGuard, guestGuard, storeOwnerGuard } from './core/guards/auth.guard';
+import {
+  authGuard,
+  customerGuard,
+  guestGuard,
+  ownerOnlyGuard,
+  storeOwnerGuard,
+  superAdminGuard,
+} from './core/guards/auth.guard';
 import { AppShellComponent } from './shared/layout/app-shell.component';
 import { LoginComponent } from './features/auth/login.component';
 import { RegisterComponent } from './features/auth/register.component';
@@ -13,6 +20,8 @@ import { AnalyticsComponent } from './features/analytics/analytics.component';
 import { StoresComponent } from './features/stores/stores.component';
 import { ProfileComponent } from './features/profile/profile.component';
 import { StoreOwnerDashboardComponent } from './features/store-owner/store-owner-dashboard.component';
+import { StoreTeamComponent } from './features/store-owner/store-team.component';
+import { SuperAdminComponent } from './features/super-admin/super-admin.component';
 
 export const routes: Routes = [
   { path: 'login', component: LoginComponent, canActivate: [guestGuard] },
@@ -32,6 +41,8 @@ export const routes: Routes = [
       { path: 'analytics', component: AnalyticsComponent, canActivate: [customerGuard] },
       { path: 'stores', component: StoresComponent, canActivate: [customerGuard] },
       { path: 'store-dashboard', component: StoreOwnerDashboardComponent, canActivate: [storeOwnerGuard] },
+      { path: 'store-team', component: StoreTeamComponent, canActivate: [ownerOnlyGuard] },
+      { path: 'super-admin', component: SuperAdminComponent, canActivate: [superAdminGuard] },
       { path: 'profile', component: ProfileComponent },
     ],
   },

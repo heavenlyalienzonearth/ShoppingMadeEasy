@@ -8,7 +8,13 @@ import { StoreSoundService } from '../../core/services/store-sound.service';
 import { environment } from '../../../environments/environment';
 
 interface WsOrderEvent {
-  event: 'new_order' | 'order_updated' | 'order_cancelled' | 'whatsapp_request';
+  event:
+    | 'new_order'
+    | 'order_updated'
+    | 'order_cancelled'
+    | 'order_deleted'
+    | 'orders_bulk_deleted'
+    | 'whatsapp_request';
   data: Order | WhatsAppOrderRequest;
 }
 
@@ -380,6 +386,17 @@ interface WsOrderEvent {
                               🖨 Print
                             </button>
                           }
+                          @if (auth.isStoreOwnerOrCoOwner()) {
+                            <button
+                              type="button"
+                              class="btn btn-danger btn-sm"
+                              [disabled]="deletingOrders()"
+                              (click)="deleteSingleOrder(o)"
+                              title="Delete order regardless of status"
+                            >
+                              🗑 Delete
+                            </button>
+                          }
                         </div>
                       </div>
                     </article>
@@ -395,24 +412,66 @@ interface WsOrderEvent {
           <p>When a customer places an order at your store, it will appear here immediately with a buzz sound.</p>
         </div>
       } @else {
+        @if (auth.isStoreOwnerOrCoOwner()) {
+          <div class="bulk-bar card">
+            <label class="bulk-select-all">
+              <input
+                type="checkbox"
+                [checked]="allOrdersSelected()"
+                (change)="toggleSelectAllOrders()"
+              />
+              <span>Select All ({{ orders().length }})</span>
+            </label>
+            <div class="bulk-actions">
+              @if (selectedOrderIds().size > 0) {
+                <button type="button" class="btn btn-secondary btn-sm" (click)="clearOrderSelection()">
+                  Clear ({{ selectedOrderIds().size }})
+                </button>
+              }
+              <button
+                type="button"
+                class="btn btn-danger btn-sm"
+                [disabled]="selectedOrderIds().size === 0 || deletingOrders()"
+                (click)="deleteSelectedOrders()"
+              >
+                🗑 Delete Selected ({{ selectedOrderIds().size }})
+              </button>
+            </div>
+          </div>
+        }
         <div class="orders-grid">
           @for (o of orders(); track o.order_id) {
-            <article class="card order-card" [class.highlighted]="highlightedOrderIds().has(o.order_id)">
+            <article
+              class="card order-card"
+              [class.highlighted]="highlightedOrderIds().has(o.order_id)"
+              [class.selected]="selectedOrderIds().has(o.order_id)"
+            >
               <div class="order-top">
-                <div>
-                  <div class="ref-row">
-                    <strong>{{ o.order_reference }}</strong>
-                    @if (highlightedOrderIds().has(o.order_id)) {
-                      <span class="new-tag">NEW</span>
-                    }
-                    @if (o.fulfillment_type === 'pickup') {
-                      <span class="pickup-tag">Self-Pickup</span>
-                    }
-                    @if (o.travel_mode === 'walk_or_cycle') {
-                      <span class="eco-tag">🚲 Walk/Cycle</span>
-                    }
+                <div class="order-top-left">
+                  @if (auth.isStoreOwnerOrCoOwner()) {
+                    <input
+                      type="checkbox"
+                      class="order-select-check"
+                      [checked]="selectedOrderIds().has(o.order_id)"
+                      (change)="toggleOrderSelection(o.order_id)"
+                      [attr.aria-label]="'Select order ' + o.order_reference"
+                    />
+                  }
+                  <div>
+                    <div class="ref-row">
+                      <strong>{{ o.order_reference }}</strong>
+                      @if (highlightedOrderIds().has(o.order_id)) {
+                        <span class="new-tag">NEW</span>
+                      }
+                      @if (o.fulfillment_type === 'pickup') {
+                        <span class="pickup-tag">Self-Pickup</span>
+                      }
+                      @if (o.travel_mode === 'walk_or_cycle') {
+                        <span class="eco-tag">🚲 Walk/Cycle</span>
+                      }
+                    </div>
+                    <div class="time-text">{{ o.created_at_utc | date:'medium' }}</div>
                   </div>
-                  <div class="time-text">{{ o.created_at_utc | date:'medium' }}</div>
                 </div>
                 <span class="badge" [class]="'badge-' + o.status">{{ o.status }}</span>
               </div>
@@ -473,6 +532,17 @@ interface WsOrderEvent {
                       🖨 Print
                     </button>
                   }
+                  @if (auth.isStoreOwnerOrCoOwner()) {
+                    <button
+                      type="button"
+                      class="btn btn-danger btn-sm"
+                      [disabled]="deletingOrders()"
+                      (click)="deleteSingleOrder(o)"
+                      title="Delete order regardless of status"
+                    >
+                      🗑 Delete
+                    </button>
+                  }
                 </div>
               </div>
             </article>
@@ -483,6 +553,12 @@ interface WsOrderEvent {
   `,
   styles: [`
     .page { display: flex; flex-direction: column; gap: 1.25rem; }
+    .bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 1rem; flex-wrap: wrap; }
+    .bulk-select-all { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
+    .bulk-actions { display: flex; align-items: center; gap: 0.5rem; }
+    .order-top-left { display: flex; align-items: flex-start; gap: 0.55rem; }
+    .order-select-check { margin-top: 0.25rem; width: 16px; height: 16px; cursor: pointer; }
+    .order-card.selected { border-color: #ef4444; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2); }
     .header-card {
       display: flex;
       justify-content: space-between;
@@ -735,6 +811,11 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
   readonly wsConnected = signal(false);
   readonly latestAlert = signal<Order | null>(null);
   readonly highlightedOrderIds = signal<Set<number>>(new Set());
+  readonly selectedOrderIds = signal<Set<number>>(new Set());
+  readonly deletingOrders = signal(false);
+  readonly allOrdersSelected = computed(
+    () => this.orders().length > 0 && this.selectedOrderIds().size === this.orders().length
+  );
   readonly activeView = signal<'all' | 'dispatch' | 'whatsapp'>('all');
   readonly whatsappRequests = signal<WhatsAppOrderRequest[]>([]);
   readonly showWaSimulator = signal(false);
@@ -1156,7 +1237,84 @@ export class StoreOwnerDashboardComponent implements OnInit, OnDestroy {
       this.orders.set(
         this.orders().map((o) => (o.order_id === incoming.order_id ? incoming : o))
       );
+    } else if (msg.event === 'order_deleted') {
+      const deletedId = (msg.data as unknown as { order_id: number }).order_id;
+      this.removeOrdersFromState([deletedId]);
+    } else if (msg.event === 'orders_bulk_deleted') {
+      const deletedIds = (msg.data as unknown as { order_ids: number[] }).order_ids || [];
+      this.removeOrdersFromState(deletedIds);
     }
+  }
+
+  toggleOrderSelection(orderId: number): void {
+    const next = new Set(this.selectedOrderIds());
+    if (next.has(orderId)) {
+      next.delete(orderId);
+    } else {
+      next.add(orderId);
+    }
+    this.selectedOrderIds.set(next);
+  }
+
+  toggleSelectAllOrders(): void {
+    if (this.allOrdersSelected()) {
+      this.selectedOrderIds.set(new Set());
+    } else {
+      this.selectedOrderIds.set(new Set(this.orders().map((o) => o.order_id)));
+    }
+  }
+
+  clearOrderSelection(): void {
+    this.selectedOrderIds.set(new Set());
+  }
+
+  deleteSingleOrder(order: Order): void {
+    if (!window.confirm(`Delete order ${order.order_reference} (status: ${order.status})?`)) {
+      return;
+    }
+    this.deletingOrders.set(true);
+    this.errorMsg.set(null);
+    this.api.deleteStoreOrder(order.order_id).subscribe({
+      next: () => {
+        this.removeOrdersFromState([order.order_id]);
+        this.deletingOrders.set(false);
+      },
+      error: (err) => {
+        this.errorMsg.set(err?.error?.error?.message || 'Unable to delete order.');
+        this.deletingOrders.set(false);
+      },
+    });
+  }
+
+  deleteSelectedOrders(): void {
+    const ids = Array.from(this.selectedOrderIds());
+    if (ids.length === 0) return;
+    if (!window.confirm(`Delete ${ids.length} selected order(s) regardless of their delivery status?`)) {
+      return;
+    }
+    this.deletingOrders.set(true);
+    this.errorMsg.set(null);
+    this.api.bulkDeleteStoreOrders(ids).subscribe({
+      next: (res) => {
+        this.removeOrdersFromState(res.deleted_order_ids);
+        this.deletingOrders.set(false);
+      },
+      error: (err) => {
+        this.errorMsg.set(err?.error?.error?.message || 'Unable to delete selected orders.');
+        this.deletingOrders.set(false);
+      },
+    });
+  }
+
+  private removeOrdersFromState(orderIds: number[]): void {
+    if (orderIds.length === 0) return;
+    const idSet = new Set(orderIds);
+    this.orders.set(this.orders().filter((o) => !idSet.has(o.order_id)));
+    const nextSel = new Set(this.selectedOrderIds());
+    for (const id of orderIds) {
+      nextSel.delete(id);
+    }
+    this.selectedOrderIds.set(nextSel);
   }
 
   setStatus(order: Order, nextStatus: string): void {

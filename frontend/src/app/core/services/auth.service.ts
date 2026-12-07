@@ -14,6 +14,15 @@ export class AuthService {
   private accessToken: string | null = null;
   readonly currentUser = signal<User | null>(null);
   readonly isAuthenticated = computed(() => this.currentUser() !== null && this.accessToken !== null);
+  readonly isSuperAdmin = computed(() => this.currentUser()?.role === 'super_admin');
+  readonly isStoreOwnerOrCoOwner = computed(() => {
+    const r = this.currentUser()?.role;
+    return r === 'store_owner' || r === 'co_owner';
+  });
+  readonly isStoreOperator = computed(() => {
+    const r = this.currentUser()?.role;
+    return r === 'store_owner' || r === 'co_owner' || r === 'supervisor';
+  });
 
   getAccessToken(): string | null {
     return this.accessToken;
