@@ -73,28 +73,36 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
                 @if (inventoryMenuOpen()) {
                   <div class="nav-sub-links">
                     <a routerLink="/store-hub/products" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                      All Available Products in Store
+                      <span class="sub-ico ico-green" aria-hidden="true">🛒</span>
+                      <span>All Available Products in Store</span>
                     </a>
                     <a routerLink="/store-hub/low-stock" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                      Low-Stock Alert &amp; Restock Invoice
+                      <span class="sub-ico ico-amber" aria-hidden="true">⚠️</span>
+                      <span>Low-Stock Alert &amp; Restock Invoice</span>
                     </a>
                     <a routerLink="/store-hub/sales-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                      Item-Wise Product Sales Report
+                      <span class="sub-ico ico-blue" aria-hidden="true">📊</span>
+                      <span>Item-Wise Product Sales Report</span>
                     </a>
                     <a routerLink="/store-hub/batches" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                      Perishable Batch &amp; Expiry Alerts
+                      <span class="sub-ico ico-orange" aria-hidden="true">⏰</span>
+                      <span>Perishable Batch &amp; Expiry Alerts</span>
                     </a>
                     <a routerLink="/store-hub/profit-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                      Profit Margin &amp; Dead-Stock Report
+                      <span class="sub-ico ico-teal" aria-hidden="true">💰</span>
+                      <span>Profit Margin &amp; Dead-Stock Report</span>
                     </a>
                     <a routerLink="/store-hub/daily-auto" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                      Automatic Daily Order (5:00 PM)
+                      <span class="sub-ico ico-indigo" aria-hidden="true">🕔</span>
+                      <span>Automatic Daily Order (5:00 PM)</span>
                     </a>
                     <a routerLink="/store-hub/suppliers-audit" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                      Suppliers, POs &amp; Audit Log
+                      <span class="sub-ico ico-slate" aria-hidden="true">🏭</span>
+                      <span>Suppliers, POs &amp; Audit Log</span>
                     </a>
                     <a routerLink="/store-discontinuing" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                      Discontinuing Clearance Monitor
+                      <span class="sub-ico ico-rose" aria-hidden="true">🏷️</span>
+                      <span>Discontinuing Clearance Monitor</span>
                     </a>
                   </div>
                 }
@@ -269,15 +277,46 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
     .nav-sub-links {
       display: flex;
       flex-direction: column;
-      gap: 0.15rem;
-      padding-left: 1rem;
-      border-left: 2px solid var(--border);
+      gap: 0.25rem;
+      padding-left: 0.75rem;
+      border-left: 2px solid #d1fae5;
       margin-left: 0.65rem;
+      margin-top: 0.2rem;
     }
     .nav-sub-links a {
-      font-size: 0.82rem;
-      padding: 0.38rem 0.6rem;
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-size: 0.81rem;
+      padding: 0.42rem 0.55rem;
+      border-radius: 8px;
+      line-height: 1.25;
+      transition: background 0.15s ease, transform 0.1s ease;
     }
+    .nav-sub-links a:hover { background: #f1f5f9; }
+    .nav-sub-links a.active {
+      background: #ecfdf5;
+      color: #065f46;
+      box-shadow: inset 3px 0 0 #10b981;
+    }
+    .sub-ico {
+      width: 24px;
+      height: 24px;
+      min-width: 24px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.82rem;
+    }
+    .ico-green { background: #dcfce7; color: #166534; }
+    .ico-amber { background: #fef3c7; color: #92400e; }
+    .ico-blue { background: #dbeafe; color: #1e40af; }
+    .ico-orange { background: #ffedd5; color: #9a3412; }
+    .ico-teal { background: #ccfbf1; color: #115e59; }
+    .ico-indigo { background: #e0e7ff; color: #3730a3; }
+    .ico-slate { background: #e2e8f0; color: #334155; }
+    .ico-rose { background: #ffe4e6; color: #9f1239; }
 
     .sidebar-footer {
       border-top: 1px solid var(--border);
