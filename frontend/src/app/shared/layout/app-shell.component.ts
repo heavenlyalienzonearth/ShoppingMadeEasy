@@ -56,6 +56,9 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
             <a routerLink="/store-dashboard" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
               🔔 Live Store Orders
             </a>
+            <a routerLink="/store-orders-grid" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+              📋 Orders Grid
+            </a>
             @if (auth.isStoreOwnerOrCoOwner()) {
               <a routerLink="/store-team" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                 👥 Team &amp; Roles

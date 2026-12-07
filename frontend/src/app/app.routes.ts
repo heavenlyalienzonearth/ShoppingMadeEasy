@@ -20,6 +20,7 @@ import { AnalyticsComponent } from './features/analytics/analytics.component';
 import { StoresComponent } from './features/stores/stores.component';
 import { ProfileComponent } from './features/profile/profile.component';
 import { StoreOwnerDashboardComponent } from './features/store-owner/store-owner-dashboard.component';
+import { StoreOrdersGridComponent } from './features/store-owner/store-orders-grid.component';
 import { StoreTeamComponent } from './features/store-owner/store-team.component';
 import { SuperAdminComponent } from './features/super-admin/super-admin.component';
 
@@ -41,6 +42,7 @@ export const routes: Routes = [
       { path: 'analytics', component: AnalyticsComponent, canActivate: [customerGuard] },
       { path: 'stores', component: StoresComponent, canActivate: [customerGuard] },
       { path: 'store-dashboard', component: StoreOwnerDashboardComponent, canActivate: [storeOwnerGuard] },
+      { path: 'store-orders-grid', component: StoreOrdersGridComponent, canActivate: [storeOwnerGuard] },
       { path: 'store-team', component: StoreTeamComponent, canActivate: [ownerOnlyGuard] },
       { path: 'super-admin', component: SuperAdminComponent, canActivate: [superAdminGuard] },
       { path: 'profile', component: ProfileComponent },
