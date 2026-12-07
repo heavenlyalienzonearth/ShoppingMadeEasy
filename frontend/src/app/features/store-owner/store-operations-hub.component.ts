@@ -143,6 +143,7 @@ type HubTab =
                     @for (grp of groupedFilteredProducts(); track grp.product_type) {
                       <tr
                         class="group-header-row clickable-group"
+                        [class.seasonal-group-row]="grp.has_seasonal"
                         (click)="toggleProductGroup(grp.product_type)"
                         [attr.aria-expanded]="isProductGroupExpanded(grp.product_type)"
                       >
@@ -150,7 +151,10 @@ type HubTab =
                           <div class="group-header-cell">
                             <span class="group-chev">{{ isProductGroupExpanded(grp.product_type) ? '▾' : '▸' }}</span>
                             <span class="group-title">{{ grp.product_type }}</span>
-                            <span class="cat-chip">{{ grp.category_name }}</span>
+                            <span class="cat-chip" [class.seasonal-chip]="grp.has_seasonal">{{ grp.category_name }}</span>
+                            @if (grp.has_seasonal) {
+                              <span class="tag-seasonal">✨ Seasonal &amp; New</span>
+                            }
                             <span class="group-count">{{ grp.items.length }} {{ grp.items.length === 1 ? 'variant' : 'variants' }}</span>
                           </div>
                         </td>
@@ -859,6 +863,14 @@ type HubTab =
     .group-header-row td { background: #f8fafc; padding: 0.6rem 0.85rem; border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0; }
     .clickable-group { cursor: pointer; transition: background 0.15s ease; }
     .clickable-group:hover td { background: #eef6f0; }
+    .seasonal-group-row td {
+      background: linear-gradient(90deg, #fffbeb 0%, #fef3c7 100%);
+      box-shadow: inset 4px 0 0 #f59e0b;
+    }
+    .seasonal-group-row:hover td {
+      background: linear-gradient(90deg, #fef3c7 0%, #fde68a 100%);
+    }
+    .seasonal-chip { background: #fde68a; color: #92400e; }
     .group-chev { font-size: 0.9rem; color: var(--primary); width: 14px; display: inline-block; }
     .group-header-cell { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
     .group-title { font-weight: 700; font-size: 0.95rem; color: #0f172a; }
@@ -990,13 +1002,24 @@ export class StoreOperationsHubComponent implements OnInit {
   }
 
   private groupByType(items: StoreInventoryItem[]) {
-    const groups = new Map<string, { product_type: string; category_name: string; items: StoreInventoryItem[] }>();
+    const groups = new Map<
+      string,
+      { product_type: string; category_name: string; has_seasonal: boolean; items: StoreInventoryItem[] }
+    >();
     for (const p of items) {
       const pType = p.product_type || p.product_name;
+      const isSeasonalItem = p.category_name === 'Seasonal & New' || !!p.is_seasonal;
       let grp = groups.get(pType);
       if (!grp) {
-        grp = { product_type: pType, category_name: p.category_name, items: [] };
+        grp = {
+          product_type: pType,
+          category_name: p.category_name,
+          has_seasonal: isSeasonalItem,
+          items: [],
+        };
         groups.set(pType, grp);
+      } else if (isSeasonalItem) {
+        grp.has_seasonal = true;
       }
       grp.items.push(p);
     }
