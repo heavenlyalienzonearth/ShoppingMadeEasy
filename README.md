@@ -4,30 +4,38 @@
 **Sustainability mission:** Work towards zero-carbon grocery shopping.  
 **Customer promise:** Better food choices, less waste, responsible delivery.
 
-A full-stack Grocery Management web application built with **Angular**, **Python FastAPI**, and **Microsoft SQL Server**.
+A full-stack Grocery Management web application built with **Angular 19**, **Python FastAPI**, and **Microsoft SQL Server**.
+
+---
 
 ## Architecture
 
-- **Frontend (`frontend/`)**: Angular 19 standalone application with feature-oriented modules (`auth`, `dashboard`, `new-order`, `orders`, `analytics`, `stores`, `store-owner`, `profile`), reactive forms, unified Customer & Store Owner login, in-memory access tokens, HttpOnly cookie refresh with CSRF protection, Web Audio API buzz alerts, and runtime public configuration from `/api/v1/config/public`.
-- **Backend (`backend/`)**: FastAPI REST & WebSocket API (`/api/v1`) with Pydantic Settings validation, SQLAlchemy 2.0 ORM, Alembic migrations, Argon2id password hashing, JWT access tokens, rotating refresh tokens, WebSocket real-time store order notifications (`/api/v1/ws/store-orders`), Haversine nearby-store search within a configurable radius (default `2 km`), server-side order total calculation, and timezone-aware monthly spending analytics.
+- **Frontend (`frontend/`)**: Angular 19 standalone application with feature-oriented modules (`auth`, `dashboard`, `new-order`, `orders`, `analytics`, `stores`, `store-owner`, `super-admin`, `profile`), signals, reactive forms, role-based route guards (`superAdminGuard`, `ownerOnlyGuard`, `storeOwnerGuard`, `customerGuard`), in-memory access tokens, HttpOnly cookie refresh with CSRF protection, Web Audio API buzz alerts, and runtime public configuration from `/api/v1/config/public`.
+- **Backend (`backend/`)**: FastAPI REST & WebSocket API (`/api/v1`) with Pydantic Settings validation, SQLAlchemy 2.0 ORM, Alembic migrations, Argon2id password hashing, JWT access tokens, rotating refresh tokens, WebSocket real-time store order notifications (`/api/v1/ws/store-orders`), Meta WhatsApp Cloud API integration, Haversine nearby-store search within a configurable radius (default `2 km`), server-side order total & GST calculation, and timezone-aware analytics.
 - **Database**: Microsoft SQL Server (`GroceryManagement`).
 
-## Seeded Store Owner Accounts (Development)
+---
 
-The database seed script (`python -m app.db.seed`) creates one Store Owner account per seeded store (password: `StoreOwner1234!`):
-- `owner.indiranagar@freshcart.example.com` (FreshMart Indiranagar)
-- `owner.domlur@freshcart.example.com` (DailyHarvest Domlur)
-- `owner.ulsoor@freshcart.example.com` (GreenBasket Ulsoor)
-- `owner.koramangala@freshcart.example.com` (UrbanPantry Koramangala)
-- `owner.whitefield@freshcart.example.com` (MetroFresh Whitefield)
+## Role-Based Access Control (RBAC) & Seeded Accounts
 
-When logged in as a Store Owner, `/store-dashboard` connects via WebSocket to `/api/v1/ws/store-orders` and automatically plays a buzz sound and displays new orders without refreshing the page.
+The seed script (`python -m app.db.seed`) creates platform and per-store accounts (idempotent):
+
+| Role | Scope & Permissions | Seeded Accounts | Password |
+| :--- | :--- | :--- | :--- |
+| **SuperAdmin** (`super_admin`) | Platform owner. Dedicated `/super-admin` screen to onboard new stores and add/remove Store Owners. | `superadmin@freshcart.example.com` | `SuperAdmin1234!` |
+| **Owner** (`store_owner`) | Full store control: orders, single/bulk order delete (any status), inventory, batches, profit/sales reports, audit logs, supplier POs, and Team Management (`/store-team`). | `owner.indiranagar@freshcart.example.com` (FreshMart Indiranagar)<br>`owner.domlur@freshcart.example.com` (DailyHarvest Domlur)<br>`owner.ulsoor@freshcart.example.com` (GreenBasket Ulsoor)<br>`owner.koramangala@freshcart.example.com` (UrbanPantry Koramangala)<br>`owner.whitefield@freshcart.example.com` (MetroFresh Whitefield) | `StoreOwner1234!` |
+| **Co-Owner** (`co_owner`) | Spouse/Wife, Best Friend, or Adult Child (18+ confirmed). Has **all** Owner permissions for their store, including `/store-team`. | Created by Store Owner in `/store-team` | *(Owner-defined)* |
+| **Supervisor** (`supervisor`) | Per-store operational access (`/store-dashboard`, `/store-orders-grid`, WhatsApp requests). Supports concurrent logins across multiple systems under the same store. Cannot delete orders or manage Team/SuperAdmin. | `supervisor.indiranagar@freshcart.example.com` (FreshMart Indiranagar)<br>`supervisor.domlur@freshcart.example.com` (DailyHarvest Domlur)<br>`supervisor.ulsoor@freshcart.example.com` (GreenBasket Ulsoor)<br>`supervisor.koramangala@freshcart.example.com` (UrbanPantry Koramangala)<br>`supervisor.whitefield@freshcart.example.com` (MetroFresh Whitefield) | `Supervisor1234!` |
+
+---
 
 ## Prerequisites
 
 - Python 3.11+ (`uv` recommended)
 - Node.js 20+ & npm
 - Microsoft SQL Server (2019+) with ODBC Driver 18 for SQL Server
+
+---
 
 ## Configuration
 
@@ -37,6 +45,9 @@ When logged in as a Store Owner, `/store-dashboard` connects via WebSocket to `/
    - `AUTH_SECRET_KEY` (must be changed from placeholder, min 16 chars)
    - `NEARBY_STORE_SEARCH_RADIUS_KM=2` (configurable search radius)
    - `APP_TIMEZONE=Asia/Kolkata`
+   - `WHATSAPP_ENABLED`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` (for Meta WhatsApp Cloud API)
+
+---
 
 ## Setup & Running Locally
 
@@ -61,50 +72,59 @@ npx ng serve --proxy-config proxy.conf.json --port 4200
 
 Open `http://localhost:4200`.
 
-## Healthy Lifestyle & Eco Wallet Rewards
+---
 
-- **Configurable Pickup Reward (`0.2% – 1.0%`)**: Store owners can configure their store's self-pickup wallet reward percentage in **Profile & Settings** (`PUT /api/v1/store-owner/settings`).
-- **Customer Self-Pickup & Wallet Redemption**: During **Place a New Order**, customers can choose **I will pick up my groceries** (previewing the exact wallet reward they will earn) and optionally redeem their existing wallet balance.
-- **Walk / Cycle Bonus (`+0.3%`)**: Customers picking up on foot or by bicycle (not 2-wheeler or 4-wheeler) earn an extra `0.3%` wallet bonus (`WALLET_GREEN_TRAVEL_BONUS_PCT`), credited after manual security confirmation on the Store Owner Dashboard (`POST /api/v1/store-owner/orders/{order_id}/verify-green-travel`).
-- **Dashboard Savings**: The customer dashboard displays current **Eco Wallet Balance**, **Total Self-Pickup Savings**, and per-order pickup savings.
+## Implemented Features
 
-## Scheduled Delivery, 3-Hour Cutoff & Store Owner Dispatch Queue
+### Customer Experience
+- **Full Store Catalog & Category Counts (`/new-order`)**: Displays all store products (100+ SKUs), per-category item counts in category chips, wider brand filter dropdown, favorites toggle, and **1-Click "Repeat Last Order"**.
+- **Healthy Lifestyle & Eco Wallet Rewards**: Configurable self-pickup cashback (`0.2% – 1.0%`), wallet redemption at checkout, and `+0.3%` Walk/Cycle bonus (`POST /api/v1/store-owner/orders/{order_id}/verify-green-travel`).
+- **Scheduled Delivery & 3-Hour Edit Cutoff**: Schedule future deliveries; edits are blocked within 3 hours of scheduled delivery (`ORDER_EDIT_CUTOFF_HOURS=3`).
+- **GST-Compliant Tax Invoices**: Automatic HSN code, CGST/SGST split, and store GSTIN on customer orders (`GET /api/v1/orders/{order_id}/tax-invoice`) and supplier POs.
+- **Compare Product Prices Across Stores (`/dashboard`)**: Search products and compare prices, stock, and pickup rewards across stores.
 
-- **Scheduled Delivery Date & Time**: Customers placing a delivery order can choose a future delivery date/time (e.g., 3 days ahead).
-- **3-Hour Edit Cutoff (`ORDER_EDIT_CUTOFF_HOURS=3`)**: Customers can modify their order anytime up to 3 hours before scheduled delivery. Within 3 hours, edits are blocked server-side (`ORDER_EDIT_CUTOFF_PASSED`) and a modal reminds the customer of the health benefits and store pickup discount for future orders.
-- **Scheduled Dispatch Queue**: On `/store-dashboard`, store owners can switch to the **Scheduled Dispatch Queue** organized into 4 live time buckets (**Next 3 Hours Dispatch**, **1 Day Later**, **2 Days Later**, and **Future Delivery > 2 Days**) that automatically transition orders as delivery time approaches.
+### Store Operations & Management
+- **Live Store Orders & Dispatch Queue (`/store-dashboard`)**: Real-time WebSocket order alerts with buzz sound, 4-bucket Scheduled Dispatch Queue, WhatsApp Order Requests table (logs every incoming WhatsApp message irrespective of item availability, with sender phone, address, time, accept/cancel), and **Single & Bulk Order Delete** (Owner/Co-Owner only, irrespective of delivery status).
+- **All Orders Grid (`/store-orders-grid`)**: Full-width tabular order view with status filtering (`All`, `Exclude Delivered`, `Delivered / Completed`, `Placed`, `Preparing`, `Ready`, `Cancelled`) and real-time **Product Name** search.
+- **Team & Roles Management (`/store-team`, Owner/Co-Owner only)**: Add, update, and delete Supervisors and Co-Owners (with relationship & 18+ confirmation), assign/remove supervisor role, and transfer supervisor role from one user to another.
+- **Inventory, Suppliers, POs & Enterprise Ops (`/profile`)**:
+  - **Item-Wise Product Sales Report (Highest → Lowest)** in color-coded PDF and Excel formats.
+  - **Batch & Expiry Tracking**: Alerts 3–5 days before perishable items expire with 1-click `20%` clearance discount or return/write-off.
+  - **Profit Margin, Dead-Stock & Wastage Report**: Compares Supplier Rate-Chart cost vs. Store Selling Price, slow-moving stock capital, and batch wastage.
+  - **Server-Side Pagination (2,000+ SKUs)** (`Load More SKUs (+25)`) & **Activity Audit Log** tracking price/stock edits, batch actions, PO deletions, order deletions, and team changes.
+  - **Daily 5:00 PM Auto-Reorder Scheduler**, Excel/PDF inventory uploads, multi-supplier rate charts, and IMAP email sync.
 
-## Store Owner Inventory & Supplier Management
+### SuperAdmin Console
+- **Stores & Owners (`/super-admin`, SuperAdmin only)**: Onboard new stores (with optional initial Owner) and add or remove Store Owners.
 
-In the Store Owner **Profile & Settings** (`/profile`):
-- **All Available Products in Store Grid & Low-Stock Alerts**:
-  - Industry-styled searchable product grid with a highlighted **Daily** badge and row styling for Daily-consumed items.
-  - **Min Limit** (`MinStockThreshold`) is editable for every item (Daily or non-Daily), and **Auto-Order Qty** (`AutoReorderQuantity`) appears when **Daily** is checked (defaulting to `1`, hidden and reset to `0` when unchecked). Changes sync in the background in-place without grid flickering.
-  - **Low-Stock Alert & Supplier Restock Invoice** lists only non-Daily items below their per-item **Min Limit** and generates a downloadable PDF purchase invoice (`POST /api/v1/store-owner/supplier-invoice`).
-- **Excel (`.xlsx`) & Paid Invoice (`.pdf`) Uploads**: Refills existing product stock and inserts new/seasonal products (`IsSeasonal`) into the database (`POST /api/v1/store-owner/inventory/upload-excel`, `POST /api/v1/store-owner/inventory/upload-pdf`, and sample template `GET /api/v1/store-owner/inventory/excel-template`).
-- **Automatic Order-Triggering of "Daily" Consumed Items (5:00 PM EveryDay) & Supplier PO Lifecycle**:
-  - Store owners configure their **Supplier Name** & **Supplier Email** (`PUT /api/v1/store-owner/settings`), mark fast-moving items as **Daily Item**, and set per-product **Min Limit** and **Auto-Order Qty** via `PATCH /api/v1/store-owner/inventory/{product_id}/daily-item`.
-  - When any Daily Item drops below its individual minimum limit, it enters the **Automatic Order-Triggering of "Daily" Consumed Items - at 5:00 PM EveryDay** queue (`GET /api/v1/store-owner/daily-reorder-queue`) instead of emailing immediately.
-  - At **5:00 PM** (`DAILY_REORDER_SCHEDULE_HOUR=17`, `DAILY_REORDER_SCHEDULE_MINUTE=0` in `APP_TIMEZONE`) — or on demand via `POST /api/v1/store-owner/daily-reorder-queue/send-now` — the scheduler batches all queued items into a `SupplierPurchaseOrder` (`AUTO-SUP-...`) using each item's custom `AutoReorderQuantity`, attaches the generated PDF invoice, and emails it to the supplier.
-  - Store owners track and advance each PO through **Mark Confirmed** (after supplier call), **Mark Received** (automatically refills store stock), and **Mark Payment Sent** (selecting Payment Type: `GPay`, `Cheque`, `Card`, or `Bank Pay`, plus Transaction Details), saving UTC timestamps and payment details (`EmailSentAtUtc`, `ConfirmedAtUtc`, `ReceivedAtUtc`, `PaymentSentAtUtc`, `PaymentType`, `PaymentTransactionDetails`) via `POST /api/v1/store-owner/purchase-orders/{id}/stage`.
-  - Once payment is confirmed (`paid`), the store owner can click **Delete** on the PO row and choose in a plain-language pop-up between **Hide from List (Keep Records)** (soft delete via `IsDeleted` / `DeletedAtUtc`), **Delete Permanently** (hard delete), or **Cancel** (`DELETE /api/v1/store-owner/purchase-orders/{id}?mode=soft|hard`).
-- **Multiple Suppliers & Monthly Rate-Chart Email Automation**:
-  - Store owners can register multiple suppliers with email and contact number (`GET/POST /api/v1/store-owner/suppliers`), each maintaining a per-product rate chart (`SupplierProductRates`).
-  - Monthly rate-chart Excel attachments (synced via IMAP `POST /api/v1/store-owner/suppliers/sync-emails` or uploaded directly via `POST /api/v1/store-owner/suppliers/{id}/upload-rate-chart`) automatically track price increases, price decreases, newly added products, and discontinued items.
-  - If a supplier misses their monthly update (`SUPPLIER_RATE_UPDATE_INTERVAL_DAYS=30`), an **Overdue Supplier Alert** appears on `/store-dashboard`; the store owner can clear it by recording call comments and a promised email date (`POST /api/v1/store-owner/suppliers/{id}/promise-date`), which overrides the previous due date.
+---
 
-## Customer Dashboard Price Comparison
+## Hostinger Deployment & Maintenance Scripts
 
-- **Compare Product Prices Across Stores**: On `/dashboard`, typing 3 or more characters of a product name displays matching products (`GET /api/v1/products?search=...`). Selecting a product calls `GET /api/v1/products/{product_id}/compare-stores` to list all stores offering that product sorted by price (highlighting **Best Price**, stock availability, and pickup reward %) with a one-click **Order from This Store** action.
+### Consolidated Deployment (Hostinger Web Console)
+```bash
+cd /opt/apps/greenbasket && git pull origin main && bash deploy_hostinger.sh
+```
+Pass `--clean-test-orders` to also soft-delete test orders during deployment (`bash deploy_hostinger.sh --clean-test-orders`).
 
-## Running Tests
+### Test Order Cleanup Utility
+```bash
+cd /opt/apps/greenbasket/backend
+.venv/bin/python -m app.db.cleanup_test_orders          # Dry-run preview
+.venv/bin/python -m app.db.cleanup_test_orders --yes    # Soft-delete active test orders
+# Add --hard-delete and/or --include-whatsapp if permanent removal is needed
+```
+
+---
+
+## Running Tests & Production Build
 
 ```powershell
-# Backend tests
+# Backend tests (27 tests)
 cd backend
-.\.venv\Scripts\pytest.exe -v
+.\.venv\Scripts\python.exe -m pytest -v
 
-# Frontend production build check
+# Frontend production build
 cd frontend
-npx ng build
+npx ng build --configuration production
 ```
