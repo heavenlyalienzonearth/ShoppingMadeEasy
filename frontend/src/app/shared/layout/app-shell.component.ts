@@ -61,32 +61,40 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
             </a>
             @if (auth.isStoreOwnerOrCoOwner()) {
               <div class="nav-group">
-                <a routerLink="/store-hub/products" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                  📦 Inventory &amp; Reports
-                </a>
-                <div class="nav-sub-links">
-                  <a routerLink="/store-hub/products" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                    All Available Products in Store
-                  </a>
-                  <a routerLink="/store-hub/low-stock" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                    Low-Stock Alert &amp; Restock Invoice
-                  </a>
-                  <a routerLink="/store-hub/sales-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                    Item-Wise Product Sales Report
-                  </a>
-                  <a routerLink="/store-hub/batches" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                    Perishable Batch &amp; Expiry Alerts
-                  </a>
-                  <a routerLink="/store-hub/profit-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                    Profit Margin &amp; Dead-Stock Report
-                  </a>
-                  <a routerLink="/store-hub/daily-auto" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                    Automatic Daily Order (5:00 PM)
-                  </a>
-                  <a routerLink="/store-hub/suppliers-audit" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                    Suppliers, POs &amp; Audit Log
-                  </a>
-                </div>
+                <button
+                  type="button"
+                  class="nav-group-toggle"
+                  (click)="inventoryMenuOpen.set(!inventoryMenuOpen())"
+                  [attr.aria-expanded]="inventoryMenuOpen()"
+                >
+                  <span>📦 Inventory &amp; Reports</span>
+                  <span class="chev">{{ inventoryMenuOpen() ? '▾' : '▸' }}</span>
+                </button>
+                @if (inventoryMenuOpen()) {
+                  <div class="nav-sub-links">
+                    <a routerLink="/store-hub/products" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                      All Available Products in Store
+                    </a>
+                    <a routerLink="/store-hub/low-stock" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                      Low-Stock Alert &amp; Restock Invoice
+                    </a>
+                    <a routerLink="/store-hub/sales-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                      Item-Wise Product Sales Report
+                    </a>
+                    <a routerLink="/store-hub/batches" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                      Perishable Batch &amp; Expiry Alerts
+                    </a>
+                    <a routerLink="/store-hub/profit-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                      Profit Margin &amp; Dead-Stock Report
+                    </a>
+                    <a routerLink="/store-hub/daily-auto" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                      Automatic Daily Order (5:00 PM)
+                    </a>
+                    <a routerLink="/store-hub/suppliers-audit" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                      Suppliers, POs &amp; Audit Log
+                    </a>
+                  </div>
+                }
               </div>
               <a routerLink="/store-team" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                 👥 Team &amp; Roles
@@ -238,6 +246,23 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
       font-weight: 700;
     }
     .nav-group { display: flex; flex-direction: column; gap: 0.2rem; }
+    .nav-group-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      border: none;
+      background: transparent;
+      padding: 0.55rem 0.75rem;
+      border-radius: var(--radius-sm);
+      color: var(--text);
+      font-size: 0.92rem;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+    }
+    .nav-group-toggle:hover { background: var(--surface-alt); }
+    .chev { font-size: 0.85rem; color: var(--text-muted); }
     .nav-sub-links {
       display: flex;
       flex-direction: column;
@@ -289,6 +314,7 @@ export class AppShellComponent {
   readonly auth = inject(AuthService);
   readonly cart = inject(DraftCartService);
   readonly mobileNavOpen = signal(false);
+  readonly inventoryMenuOpen = signal(false);
 
   onLogout(): void {
     this.auth.logout().subscribe();
