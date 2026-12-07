@@ -60,9 +60,34 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
               📋 Orders Grid
             </a>
             @if (auth.isStoreOwnerOrCoOwner()) {
-              <a routerLink="/store-hub" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
-                📦 Inventory &amp; Reports
-              </a>
+              <div class="nav-group">
+                <a routerLink="/store-hub/products" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                  📦 Inventory &amp; Reports
+                </a>
+                <div class="nav-sub-links">
+                  <a routerLink="/store-hub/products" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                    All Available Products in Store
+                  </a>
+                  <a routerLink="/store-hub/low-stock" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                    Low-Stock Alert &amp; Restock Invoice
+                  </a>
+                  <a routerLink="/store-hub/sales-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                    Item-Wise Product Sales Report
+                  </a>
+                  <a routerLink="/store-hub/batches" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                    Perishable Batch &amp; Expiry Alerts
+                  </a>
+                  <a routerLink="/store-hub/profit-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                    Profit Margin &amp; Dead-Stock Report
+                  </a>
+                  <a routerLink="/store-hub/daily-auto" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                    Automatic Daily Order (5:00 PM)
+                  </a>
+                  <a routerLink="/store-hub/suppliers-audit" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                    Suppliers, POs &amp; Audit Log
+                  </a>
+                </div>
+              </div>
               <a routerLink="/store-team" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                 👥 Team &amp; Roles
               </a>
@@ -211,6 +236,19 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
       background: var(--primary-soft);
       color: var(--primary);
       font-weight: 700;
+    }
+    .nav-group { display: flex; flex-direction: column; gap: 0.2rem; }
+    .nav-sub-links {
+      display: flex;
+      flex-direction: column;
+      gap: 0.15rem;
+      padding-left: 1rem;
+      border-left: 2px solid var(--border);
+      margin-left: 0.65rem;
+    }
+    .nav-sub-links a {
+      font-size: 0.82rem;
+      padding: 0.38rem 0.6rem;
     }
 
     .sidebar-footer {

@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import {
   ActivityAuditLogItem,
   DailyReorderQueueItem,
@@ -34,79 +35,6 @@ type HubTab =
   imports: [CommonModule, FormsModule],
   template: `
     <div class="page">
-      <div class="page-head">
-        <div>
-          <h1>📦 Inventory, Reports &amp; Store Operations</h1>
-          <p class="sub">Switch between tabs to view each dedicated screen without scrolling.</p>
-        </div>
-      </div>
-
-      <div class="hub-tabs" role="tablist" aria-label="Store Operations Screens">
-        <button
-          type="button"
-          role="tab"
-          class="hub-tab"
-          [class.active]="activeTab() === 'products'"
-          (click)="activeTab.set('products')"
-        >
-          🛒 All Available Products ({{ inventorySummary()?.total_products_count ?? 0 }})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="hub-tab"
-          [class.active]="activeTab() === 'low_stock'"
-          (click)="activeTab.set('low_stock')"
-        >
-          ⚠ Low-Stock &amp; Restock Invoice ({{ inventorySummary()?.low_stock_count ?? 0 }})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="hub-tab"
-          [class.active]="activeTab() === 'sales_report'"
-          (click)="activeTab.set('sales_report')"
-        >
-          📊 Item-Wise Sales Report
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="hub-tab"
-          [class.active]="activeTab() === 'batches'"
-          (click)="activeTab.set('batches')"
-        >
-          ⏰ Perishable Batch &amp; Expiry ({{ expiringBatches().length }})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="hub-tab"
-          [class.active]="activeTab() === 'profit_report'"
-          (click)="activeTab.set('profit_report')"
-        >
-          💰 Profit Margin &amp; Dead-Stock
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="hub-tab"
-          [class.active]="activeTab() === 'daily_auto'"
-          (click)="activeTab.set('daily_auto')"
-        >
-          🕔 Daily Auto-Reorder 5:00 PM ({{ dailyQueue()?.queued_count ?? 0 }})
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="hub-tab"
-          [class.active]="activeTab() === 'suppliers_audit'"
-          (click)="activeTab.set('suppliers_audit')"
-        >
-          🏭 Suppliers, POs &amp; Audit Log
-        </button>
-      </div>
-
       @switch (activeTab()) {
         @case ('products') {
           <div class="cards-grid">
@@ -927,6 +855,7 @@ type HubTab =
 export class StoreOperationsHubComponent implements OnInit {
   readonly auth = inject(AuthService);
   private readonly api = inject(GroceryApiService);
+  private readonly route = inject(ActivatedRoute);
 
   readonly activeTab = signal<HubTab>('products');
 
@@ -1027,6 +956,20 @@ export class StoreOperationsHubComponent implements OnInit {
   readonly loadingPaged = signal(false);
 
   ngOnInit(): void {
+    const tabMap: Record<string, HubTab> = {
+      products: 'products',
+      'low-stock': 'low_stock',
+      'sales-report': 'sales_report',
+      batches: 'batches',
+      'profit-report': 'profit_report',
+      'daily-auto': 'daily_auto',
+      'suppliers-audit': 'suppliers_audit',
+    };
+    this.route.paramMap.subscribe((params) => {
+      const slug = params.get('tab') || 'products';
+      this.activeTab.set(tabMap[slug] || 'products');
+    });
+
     const user = this.auth.currentUser();
     if (user?.store_supplier_name) {
       this.supplierName.set(user.store_supplier_name);
