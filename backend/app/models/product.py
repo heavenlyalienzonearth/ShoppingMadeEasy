@@ -62,6 +62,9 @@ class StoreInventory(Base):
     IsDailyItem: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     MinStockThreshold: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
     AutoReorderQuantity: Mapped[int] = mapped_column(Integer, nullable=False, default=25)
+    IsDiscontinuing: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    DiscontinueDiscountPct: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False, default=Decimal("0.00"))
+    DiscontinuedAtUtc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     LastUpdatedAtUtc: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
     )

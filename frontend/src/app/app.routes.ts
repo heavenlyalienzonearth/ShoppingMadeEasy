@@ -19,6 +19,7 @@ import { OrderDetailComponent } from './features/orders/order-detail.component';
 import { AnalyticsComponent } from './features/analytics/analytics.component';
 import { StoresComponent } from './features/stores/stores.component';
 import { ProfileComponent } from './features/profile/profile.component';
+import { DiscontinuingMonitorComponent } from './features/store-owner/discontinuing-monitor.component';
 import { StoreOwnerDashboardComponent } from './features/store-owner/store-owner-dashboard.component';
 import { StoreOperationsHubComponent } from './features/store-owner/store-operations-hub.component';
 import { StoreOrdersGridComponent } from './features/store-owner/store-orders-grid.component';
@@ -46,6 +47,7 @@ export const routes: Routes = [
       { path: 'store-orders-grid', component: StoreOrdersGridComponent, canActivate: [storeOwnerGuard] },
       { path: 'store-hub', pathMatch: 'full', redirectTo: 'store-hub/products' },
       { path: 'store-hub/:tab', component: StoreOperationsHubComponent, canActivate: [ownerOnlyGuard] },
+      { path: 'store-discontinuing', component: DiscontinuingMonitorComponent, canActivate: [ownerOnlyGuard] },
       { path: 'store-team', component: StoreTeamComponent, canActivate: [ownerOnlyGuard] },
       { path: 'super-admin', component: SuperAdminComponent, canActivate: [superAdminGuard] },
       { path: 'profile', component: ProfileComponent },

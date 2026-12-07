@@ -1162,3 +1162,48 @@ def transfer_supervisor_role(
         "from_user": _to_team_member_dict(from_user),
         "to_user": _to_team_member_dict(to_user),
     }
+
+
+class DiscontinuingProductUpdateRequest(BaseModel):
+    is_discontinuing: bool = True
+    discount_pct: Decimal = Field(default=Decimal("50.00"), ge=Decimal("0.00"), le=Decimal("95.00"))
+
+
+@router.get("/store-owner/discontinuing-products")
+def list_discontinuing_products(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> list[dict]:
+    store_id = _require_store_owner(current_user)
+    return enterprise_ops_service.list_discontinuing_products(db, store_id, settings)
+
+
+@router.patch("/store-owner/discontinuing-products/{product_id}")
+def update_discontinuing_product(
+    product_id: int,
+    payload: DiscontinuingProductUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return enterprise_ops_service.update_discontinuing_product(
+        db,
+        store_id=store_id,
+        product_id=product_id,
+        user=current_user,
+        is_discontinuing=payload.is_discontinuing,
+        discount_pct=payload.discount_pct,
+    )
+
+
+@router.delete("/store-owner/discontinuing-products/{product_id}")
+def purge_discontinued_product(
+    product_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    store_id = _require_store_owner(current_user)
+    return enterprise_ops_service.purge_discontinued_product(
+        db, store_id=store_id, product_id=product_id, user=current_user
+    )

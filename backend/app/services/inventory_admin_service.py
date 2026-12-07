@@ -16,10 +16,13 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import Settings
 from app.core.exceptions import AppError, NotFoundError
 from app.models import (
+    InventoryBatch,
     Product,
     ProductCategory,
     Store,
     StoreInventory,
+    Supplier,
+    SupplierProductRate,
     SupplierPurchaseOrder,
     SupplierPurchaseOrderItem,
 )
@@ -39,6 +42,14 @@ class ParsedInventoryRow:
     is_seasonal: bool = False
     product_type: str | None = None
     brand_name: str | None = None
+    action: str = "upsert"
+    hsn_code: str = "21069099"
+    gst_rate_pct: Decimal = Decimal("5.00")
+    buying_price: Decimal | None = None
+    is_discontinuing: bool = False
+    discount_pct: Decimal = Decimal("0.00")
+    batch_number: str | None = None
+    expiry_date: datetime | None = None
 
 
 def _quantize(val: Decimal) -> Decimal:
@@ -186,20 +197,44 @@ def generate_excel_template() -> bytes:
     ws = wb.active
     ws.title = "InventoryUpload"
     ws.append([
+        "action",
         "product_name",
         "product_type",
         "brand_name",
         "category_name",
         "unit_of_measure",
+        "hsn_code",
+        "gst_rate_pct",
         "quantity",
         "unit_price",
-        "description",
+        "buying_price",
         "is_seasonal",
+        "is_discontinuing",
+        "discount_pct",
+        "batch_number",
+        "expiry_date",
+        "description",
     ])
-    ws.append(["A2 Farm Fresh Milk", "Milk", "Nandini", "Dairy & Eggs", "500 ml", 25, 28.00, "Refill existing Nandini Milk", "false"])
-    ws.append(["Malai Paneer", "Paneer", "Heritage", "Dairy & Eggs", "400 gms", 18, 210.00, "New Heritage Paneer 400g pack", "false"])
-    ws.append(["Dragon Fruit", "Dragon Fruit", "ExoticFarms", "Seasonal & New", "500 g", 20, 195.00, "Fresh pink dragon fruit (seasonal)", "true"])
-    ws.append(["Kashmiri Saffron Honey", "Honey", "ValleyPure", "Snacks & Pantry", "250 g", 15, 340.00, "Pure saffron-infused honey", "true"])
+    ws.append([
+        "add", "Malai Paneer", "Paneer", "Heritage", "Dairy & Eggs", "400 gms",
+        "04061000", 5.00, 18, 210.00, 165.00, "false", "false", 0, "BATCH-PNR-501", "2026-12-20",
+        "Add new product with quantity, buying price, selling price & batch",
+    ])
+    ws.append([
+        "add", "Dragon Fruit", "Dragon Fruit", "ExoticFarms", "Seasonal & New", "500 g",
+        "08109090", 0.00, 20, 195.00, 145.00, "true", "false", 0, "BATCH-DF-102", "2026-12-18",
+        "Add new seasonal product with quantity",
+    ])
+    ws.append([
+        "update", "A2 Farm Fresh Milk", "Milk", "Nandini", "Dairy & Eggs", "500 ml",
+        "04012000", 0.00, 25, 26.00, 21.00, "false", "false", 0, "BATCH-MLK-889", "2026-12-14",
+        "Update existing product with new price (less or more) & add quantity",
+    ])
+    ws.append([
+        "discontinue", "Classic Salted Chips", "Chips", "Lays", "Snacks & Pantry", "100 g",
+        "20052000", 12.00, 0, 20.00, 14.00, "false", "true", 60, "", "",
+        "Manufacturer stopped manufacturing — mark for max 60% discount to clear shelf",
+    ])
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -216,12 +251,18 @@ def _upsert_inventory_rows(
 
     refilled_count = 0
     created_count = 0
+    discontinued_count = 0
     processed_items: list[dict] = []
+
+    primary_supplier = db.scalar(
+        select(Supplier).where(Supplier.StoreId == store_id, Supplier.IsActive == True).order_by(Supplier.SupplierId.asc())  # noqa: E712
+    )
 
     try:
         for row in rows:
             clean_name = row.product_name.strip()
-            if not clean_name or row.quantity <= 0:
+            is_discontinue_row = row.action == "discontinue" or row.is_discontinuing
+            if not clean_name or (row.quantity <= 0 and not is_discontinue_row):
                 continue
 
             clean_unit = (row.unit_of_measure or "1 unit").strip()
@@ -247,6 +288,10 @@ def _upsert_inventory_rows(
             if product:
                 if row.is_seasonal and not product.IsSeasonal:
                     product.IsSeasonal = True
+                if row.hsn_code:
+                    product.HsnCode = row.hsn_code[:16]
+                if row.gst_rate_pct is not None:
+                    product.GstRatePct = row.gst_rate_pct
                 inv = db.scalar(
                     select(StoreInventory).where(
                         StoreInventory.StoreId == store_id,
@@ -254,7 +299,8 @@ def _upsert_inventory_rows(
                     )
                 )
                 if inv:
-                    inv.AvailableQuantity += row.quantity
+                    if row.quantity > 0:
+                        inv.AvailableQuantity += row.quantity
                     if row.unit_price > Decimal("0.00"):
                         inv.UnitPrice = _quantize(row.unit_price)
                 else:
@@ -262,13 +308,23 @@ def _upsert_inventory_rows(
                     inv = StoreInventory(
                         StoreId=store_id,
                         ProductId=product.ProductId,
-                        AvailableQuantity=row.quantity,
+                        AvailableQuantity=max(0, row.quantity),
                         UnitPrice=price,
                     )
                     db.add(inv)
-                refilled_count += 1
-                action = "refilled"
+                if is_discontinue_row:
+                    inv.IsDiscontinuing = True
+                    inv.DiscontinueDiscountPct = min(Decimal("95.00"), max(Decimal("0.00"), row.discount_pct or Decimal("50.00")))
+                    if not inv.DiscontinuedAtUtc:
+                        inv.DiscontinuedAtUtc = datetime.now(timezone.utc)
+                    discontinued_count += 1
+                    action = "discontinued"
+                else:
+                    refilled_count += 1
+                    action = "refilled"
             else:
+                if is_discontinue_row and row.quantity <= 0:
+                    continue
                 cat_name = (row.category_name or "Seasonal & New").strip()
                 category = db.scalar(
                     select(ProductCategory).where(func.lower(ProductCategory.CategoryName) == cat_name.lower())
@@ -289,6 +345,8 @@ def _upsert_inventory_rows(
                     Description=row.description or f"{clean_name} ({cat_name})",
                     CategoryId=category.CategoryId,
                     UnitOfMeasure=clean_unit,
+                    HsnCode=(row.hsn_code or "21069099")[:16],
+                    GstRatePct=row.gst_rate_pct if row.gst_rate_pct is not None else Decimal("5.00"),
                     IsSeasonal=row.is_seasonal,
                     IsActive=True,
                 )
@@ -299,12 +357,56 @@ def _upsert_inventory_rows(
                 inv = StoreInventory(
                     StoreId=store_id,
                     ProductId=product.ProductId,
-                    AvailableQuantity=row.quantity,
+                    AvailableQuantity=max(0, row.quantity),
                     UnitPrice=price,
+                    IsDiscontinuing=is_discontinue_row,
+                    DiscontinueDiscountPct=(
+                        min(Decimal("95.00"), max(Decimal("0.00"), row.discount_pct or Decimal("50.00")))
+                        if is_discontinue_row
+                        else Decimal("0.00")
+                    ),
+                    DiscontinuedAtUtc=datetime.now(timezone.utc) if is_discontinue_row else None,
                 )
                 db.add(inv)
                 created_count += 1
-                action = "created"
+                action = "discontinued" if is_discontinue_row else "created"
+
+            # Upsert supplier buying price if provided
+            if primary_supplier and row.buying_price is not None and row.buying_price > Decimal("0.00"):
+                rate = db.scalar(
+                    select(SupplierProductRate).where(
+                        SupplierProductRate.SupplierId == primary_supplier.SupplierId,
+                        SupplierProductRate.ProductId == product.ProductId,
+                    )
+                )
+                if rate:
+                    rate.PreviousUnitPrice = rate.SupplierUnitPrice
+                    rate.SupplierUnitPrice = _quantize(row.buying_price)
+                    rate.IsAvailable = not is_discontinue_row
+                else:
+                    db.add(
+                        SupplierProductRate(
+                            SupplierId=primary_supplier.SupplierId,
+                            ProductId=product.ProductId,
+                            SupplierUnitPrice=_quantize(row.buying_price),
+                            IsAvailable=not is_discontinue_row,
+                        )
+                    )
+
+            # Create batch if batch_number and expiry_date provided
+            if row.batch_number and row.expiry_date and row.quantity > 0:
+                db.add(
+                    InventoryBatch(
+                        StoreId=store_id,
+                        ProductId=product.ProductId,
+                        BatchNumber=row.batch_number[:64],
+                        Quantity=row.quantity,
+                        RemainingQuantity=row.quantity,
+                        ExpiryDateUtc=row.expiry_date,
+                        Status="active",
+                        DiscountPct=row.discount_pct or Decimal("0.00"),
+                    )
+                )
 
             processed_items.append(
                 {
@@ -312,12 +414,14 @@ def _upsert_inventory_rows(
                     "quantity_added": row.quantity,
                     "unit_price": float(inv.UnitPrice),
                     "is_seasonal": product.IsSeasonal,
+                    "is_discontinuing": inv.IsDiscontinuing,
+                    "discount_pct": float(inv.DiscontinueDiscountPct),
                     "action": action,
                 }
             )
 
         if not processed_items:
-            raise AppError("No valid product rows with positive quantity found.", code="EMPTY_UPLOAD")
+            raise AppError("No valid product rows found in the uploaded file.", code="EMPTY_UPLOAD")
 
         db.commit()
     except Exception:
@@ -327,6 +431,7 @@ def _upsert_inventory_rows(
     return {
         "refilled_count": refilled_count,
         "created_count": created_count,
+        "discontinued_count": discontinued_count,
         "total_processed": len(processed_items),
         "currency_code": settings.ORDER_CURRENCY,
         "items": processed_items,
@@ -361,13 +466,23 @@ def process_excel_upload(
             continue
         name_val = row[col_idx["product_name"]]
         qty_val = row[col_idx["quantity"]]
-        if name_val is None or qty_val is None:
+        if name_val is None:
             continue
-        try:
-            qty = int(float(qty_val))
-        except (ValueError, TypeError):
-            continue
-        if qty <= 0:
+        action_val = "upsert"
+        if "action" in col_idx and col_idx["action"] < len(row) and row[col_idx["action"]]:
+            action_val = str(row[col_idx["action"]]).strip().lower()
+        is_disc = action_val == "discontinue"
+        if "is_discontinuing" in col_idx and col_idx["is_discontinuing"] < len(row) and row[col_idx["is_discontinuing"]] is not None:
+            is_disc = is_disc or (str(row[col_idx["is_discontinuing"]]).strip().lower() in {"true", "1", "yes", "y"})
+
+        if qty_val is None:
+            qty = 0 if is_disc else -1
+        else:
+            try:
+                qty = int(float(qty_val))
+            except (ValueError, TypeError):
+                qty = 0 if is_disc else -1
+        if qty < 0 or (qty == 0 and not is_disc):
             continue
 
         price = Decimal("0.00")
@@ -376,6 +491,47 @@ def process_excel_upload(
                 price = Decimal(str(row[col_idx["unit_price"]]))
             except InvalidOperation:
                 price = Decimal("0.00")
+
+        buying_price: Decimal | None = None
+        if "buying_price" in col_idx and col_idx["buying_price"] < len(row) and row[col_idx["buying_price"]] is not None:
+            try:
+                buying_price = Decimal(str(row[col_idx["buying_price"]]))
+            except InvalidOperation:
+                buying_price = None
+
+        hsn_code = "21069099"
+        if "hsn_code" in col_idx and col_idx["hsn_code"] < len(row) and row[col_idx["hsn_code"]]:
+            hsn_code = str(row[col_idx["hsn_code"]]).strip()
+
+        gst_rate = Decimal("5.00")
+        if "gst_rate_pct" in col_idx and col_idx["gst_rate_pct"] < len(row) and row[col_idx["gst_rate_pct"]] is not None:
+            try:
+                gst_rate = Decimal(str(row[col_idx["gst_rate_pct"]]))
+            except InvalidOperation:
+                gst_rate = Decimal("5.00")
+
+        disc_pct = Decimal("0.00")
+        if "discount_pct" in col_idx and col_idx["discount_pct"] < len(row) and row[col_idx["discount_pct"]] is not None:
+            try:
+                disc_pct = Decimal(str(row[col_idx["discount_pct"]]))
+            except InvalidOperation:
+                disc_pct = Decimal("0.00")
+
+        batch_num = None
+        if "batch_number" in col_idx and col_idx["batch_number"] < len(row) and row[col_idx["batch_number"]]:
+            batch_num = str(row[col_idx["batch_number"]]).strip()
+
+        exp_dt: datetime | None = None
+        if "expiry_date" in col_idx and col_idx["expiry_date"] < len(row) and row[col_idx["expiry_date"]]:
+            raw_exp = row[col_idx["expiry_date"]]
+            if isinstance(raw_exp, datetime):
+                exp_dt = raw_exp if raw_exp.tzinfo else raw_exp.replace(tzinfo=timezone.utc)
+            else:
+                try:
+                    parsed_exp = datetime.fromisoformat(str(raw_exp).strip())
+                    exp_dt = parsed_exp if parsed_exp.tzinfo else parsed_exp.replace(tzinfo=timezone.utc)
+                except ValueError:
+                    exp_dt = None
 
         cat = "Seasonal & New"
         if "category_name" in col_idx and col_idx["category_name"] < len(row) and row[col_idx["category_name"]]:
@@ -412,6 +568,14 @@ def process_excel_upload(
                 is_seasonal=is_seasonal,
                 product_type=prod_type,
                 brand_name=brand,
+                action=action_val,
+                hsn_code=hsn_code,
+                gst_rate_pct=gst_rate,
+                buying_price=buying_price,
+                is_discontinuing=is_disc,
+                discount_pct=disc_pct,
+                batch_number=batch_num,
+                expiry_date=exp_dt,
             )
         )
 

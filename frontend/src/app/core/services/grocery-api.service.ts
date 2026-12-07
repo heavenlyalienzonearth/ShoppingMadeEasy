@@ -527,4 +527,24 @@ export class GroceryApiService {
   removeStoreOwnerBySuperAdmin(storeId: number, userId: number): Observable<any> {
     return this.http.delete<any>(`${this.base}/super-admin/stores/${storeId}/owners/${userId}`);
   }
+
+  // --- Discontinuing Products Clearance & Deletion ---
+  getDiscontinuingProducts(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.base}/store-owner/discontinuing-products`);
+  }
+
+  updateDiscontinuingProduct(
+    productId: number,
+    isDiscontinuing: boolean,
+    discountPct: number
+  ): Observable<any> {
+    return this.http.patch<any>(`${this.base}/store-owner/discontinuing-products/${productId}`, {
+      is_discontinuing: isDiscontinuing,
+      discount_pct: discountPct,
+    });
+  }
+
+  purgeDiscontinuedProduct(productId: number): Observable<any> {
+    return this.http.delete<any>(`${this.base}/store-owner/discontinuing-products/${productId}`);
+  }
 }

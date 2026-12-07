@@ -93,6 +93,9 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
                     <a routerLink="/store-hub/suppliers-audit" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                       Suppliers, POs &amp; Audit Log
                     </a>
+                    <a routerLink="/store-discontinuing" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                      Discontinuing Clearance Monitor
+                    </a>
                   </div>
                 }
               </div>

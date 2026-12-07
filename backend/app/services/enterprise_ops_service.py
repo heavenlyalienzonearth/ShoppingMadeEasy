@@ -3,13 +3,14 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import Settings
 from app.core.exceptions import AppError, NotFoundError
 from app.models import (
     ActivityAuditLog,
+    FavoriteProduct,
     InventoryBatch,
     Order,
     OrderItem,
@@ -19,6 +20,7 @@ from app.models import (
     StoreInventory,
     Supplier,
     SupplierProductRate,
+    SupplierPurchaseOrderItem,
     User,
 )
 
@@ -446,4 +448,178 @@ def get_paged_store_inventory(
             }
             for inv in rows
         ],
+    }
+
+
+def list_discontinuing_products(db: Session, store_id: int, settings: Settings) -> list[dict]:
+    invs = db.scalars(
+        select(StoreInventory)
+        .join(Product, StoreInventory.ProductId == Product.ProductId)
+        .options(joinedload(StoreInventory.product).joinedload(Product.category))
+        .where(
+            StoreInventory.StoreId == store_id,
+            StoreInventory.IsDiscontinuing == True,  # noqa: E712
+            Product.IsActive == True,  # noqa: E712
+        )
+        .order_by(StoreInventory.AvailableQuantity.asc(), Product.ProductName.asc())
+    ).all()
+
+    cutoff_7d = datetime.now(timezone.utc) - timedelta(days=7)
+    sold_rows = db.execute(
+        select(OrderItem.ProductId, func.coalesce(func.sum(OrderItem.Quantity), 0))
+        .join(Order, OrderItem.OrderId == Order.OrderId)
+        .where(
+            Order.StoreId == store_id,
+            Order.DeletedAtUtc.is_(None),
+            Order.Status != "cancelled",
+            Order.CreatedAtUtc >= cutoff_7d,
+        )
+        .group_by(OrderItem.ProductId)
+    ).all()
+    sold_map = {pid: int(qty) for pid, qty in sold_rows}
+
+    result: list[dict] = []
+    for inv in invs:
+        p = inv.product
+        disc_pct = Decimal(inv.DiscontinueDiscountPct or 0)
+        discounted_price = _quantize(
+            Decimal(inv.UnitPrice) * (Decimal("100.00") - disc_pct) / Decimal("100.00")
+        )
+        units_sold = sold_map.get(p.ProductId, 0)
+        result.append(
+            {
+                "product_id": p.ProductId,
+                "product_name": p.ProductName,
+                "product_type": p.ProductType or p.ProductName,
+                "brand_name": p.BrandName,
+                "category_name": p.category.CategoryName,
+                "unit_of_measure": p.UnitOfMeasure,
+                "available_quantity": inv.AvailableQuantity,
+                "unit_price": float(inv.UnitPrice),
+                "discontinue_discount_pct": float(disc_pct),
+                "discounted_price": float(discounted_price),
+                "units_sold_7d": units_sold,
+                "is_slow_moving": inv.AvailableQuantity > 0 and units_sold <= 2,
+                "is_out_of_shelf": inv.AvailableQuantity <= 0,
+                "discontinued_at_utc": _as_utc(inv.DiscontinuedAtUtc).isoformat() if inv.DiscontinuedAtUtc else None,
+                "currency_code": settings.ORDER_CURRENCY,
+            }
+        )
+    return result
+
+
+def update_discontinuing_product(
+    db: Session,
+    *,
+    store_id: int,
+    product_id: int,
+    user: User,
+    is_discontinuing: bool = True,
+    discount_pct: Decimal = Decimal("50.00"),
+) -> dict:
+    inv = db.scalar(
+        select(StoreInventory)
+        .options(joinedload(StoreInventory.product))
+        .where(StoreInventory.StoreId == store_id, StoreInventory.ProductId == product_id)
+    )
+    if not inv:
+        raise NotFoundError("Product not found in your store inventory.", code="PRODUCT_NOT_FOUND")
+
+    clamped = min(Decimal("95.00"), max(Decimal("0.00"), discount_pct))
+    inv.IsDiscontinuing = is_discontinuing
+    inv.DiscontinueDiscountPct = clamped if is_discontinuing else Decimal("0.00")
+    if is_discontinuing and not inv.DiscontinuedAtUtc:
+        inv.DiscontinuedAtUtc = datetime.now(timezone.utc)
+    elif not is_discontinuing:
+        inv.DiscontinuedAtUtc = None
+
+    db.commit()
+    record_audit_log(
+        db,
+        store_id=store_id,
+        user=user,
+        action_type="update_discontinuing_discount",
+        entity_type="StoreInventory",
+        entity_id=product_id,
+        details=(
+            f"Updated {inv.product.ProductName}: is_discontinuing={is_discontinuing}, "
+            f"discount={clamped}%"
+        ),
+    )
+    return {
+        "product_id": product_id,
+        "is_discontinuing": inv.IsDiscontinuing,
+        "discontinue_discount_pct": float(inv.DiscontinueDiscountPct),
+    }
+
+
+def purge_discontinued_product(
+    db: Session,
+    *,
+    store_id: int,
+    product_id: int,
+    user: User,
+) -> dict:
+    inv = db.scalar(
+        select(StoreInventory)
+        .options(joinedload(StoreInventory.product))
+        .where(StoreInventory.StoreId == store_id, StoreInventory.ProductId == product_id)
+    )
+    if not inv:
+        raise NotFoundError("Product not found in your store inventory.", code="PRODUCT_NOT_FOUND")
+
+    prod = inv.product
+    prod_name = prod.ProductName
+
+    # Remove from StoreInventory, InventoryBatches, SupplierProductRates (store suppliers), FavoriteProducts
+    db.execute(
+        delete(InventoryBatch).where(
+            InventoryBatch.StoreId == store_id, InventoryBatch.ProductId == product_id
+        )
+    )
+    supplier_ids = db.scalars(select(Supplier.SupplierId).where(Supplier.StoreId == store_id)).all()
+    if supplier_ids:
+        db.execute(
+            delete(SupplierProductRate).where(
+                SupplierProductRate.SupplierId.in_(supplier_ids),
+                SupplierProductRate.ProductId == product_id,
+            )
+        )
+    db.execute(delete(FavoriteProduct).where(FavoriteProduct.ProductId == product_id))
+    db.delete(inv)
+    db.flush()
+
+    other_store_inv = db.scalar(
+        select(StoreInventory.StoreInventoryId).where(StoreInventory.ProductId == product_id)
+    )
+    has_order_items = db.scalar(
+        select(OrderItem.OrderItemId).where(OrderItem.ProductId == product_id)
+    )
+    has_po_items = db.scalar(
+        select(SupplierPurchaseOrderItem.PurchaseOrderItemId).where(
+            SupplierPurchaseOrderItem.ProductId == product_id
+        )
+    )
+    if not other_store_inv and not has_order_items and not has_po_items:
+        db.delete(prod)
+        product_deleted = True
+    else:
+        if not other_store_inv:
+            prod.IsActive = False
+        product_deleted = False
+
+    db.commit()
+    record_audit_log(
+        db,
+        store_id=store_id,
+        user=user,
+        action_type="purge_discontinued_product",
+        entity_type="Product",
+        entity_id=product_id,
+        details=f"Removed discontinued product {prod_name} from store tables (product_row_deleted={product_deleted})",
+    )
+    return {
+        "deleted_product_id": product_id,
+        "product_name": prod_name,
+        "product_row_deleted": product_deleted,
     }
