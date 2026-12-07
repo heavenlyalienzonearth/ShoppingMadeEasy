@@ -88,9 +88,17 @@ import { DraftCartService } from '../../core/services/draft-cart.service';
                       <span class="sub-ico ico-orange" aria-hidden="true">⏰</span>
                       <span>Perishable Batch &amp; Expiry Alerts</span>
                     </a>
-                    <a routerLink="/store-hub/profit-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                    <a routerLink="/store-hub/profit-margin" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                       <span class="sub-ico ico-teal" aria-hidden="true">💰</span>
-                      <span>Profit Margin &amp; Dead-Stock Report</span>
+                      <span>Profit Margin Report (30d)</span>
+                    </a>
+                    <a routerLink="/store-hub/dead-stock" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                      <span class="sub-ico ico-amber" aria-hidden="true">📦</span>
+                      <span>Dead-Stock Report (30d)</span>
+                    </a>
+                    <a routerLink="/store-hub/wastage-report" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
+                      <span class="sub-ico ico-rose" aria-hidden="true">🗑️</span>
+                      <span>Wastage Report (30d)</span>
                     </a>
                     <a routerLink="/store-hub/daily-auto" routerLinkActive="active" (click)="mobileNavOpen.set(false)">
                       <span class="sub-ico ico-indigo" aria-hidden="true">🕔</span>

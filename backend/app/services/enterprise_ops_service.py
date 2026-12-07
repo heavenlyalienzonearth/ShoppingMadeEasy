@@ -317,10 +317,27 @@ def get_profit_and_dead_stock_report(
     inv_price_map = {inv.ProductId: inv.UnitPrice for inv in inv_rows}
     wastage_cost = Decimal("0.00")
     wastage_units = 0
+    wastage_items: list[dict] = []
     for wb in waste_batches:
         unit_cost = cost_by_product.get(wb.ProductId) or _quantize(inv_price_map.get(wb.ProductId, Decimal("0.00")) * Decimal("0.75"))
-        wastage_cost += _quantize(unit_cost * wb.RemainingQuantity)
+        line_waste = _quantize(unit_cost * wb.RemainingQuantity)
+        wastage_cost += line_waste
         wastage_units += wb.RemainingQuantity
+        wastage_items.append(
+            {
+                "batch_id": wb.BatchId,
+                "product_id": wb.ProductId,
+                "product_name": wb.product.ProductName,
+                "brand_name": wb.product.BrandName,
+                "unit_of_measure": wb.product.UnitOfMeasure,
+                "batch_number": wb.BatchNumber,
+                "remaining_quantity": wb.RemainingQuantity,
+                "unit_cost": float(unit_cost),
+                "wastage_cost": float(line_waste),
+                "status": wb.Status,
+                "expiry_date_utc": _as_utc(wb.ExpiryDateUtc).isoformat(),
+            }
+        )
 
     margin_items: list[dict] = []
     dead_stock_items: list[dict] = []
@@ -372,6 +389,7 @@ def get_profit_and_dead_stock_report(
         "wastage_cost": float(_quantize(wastage_cost)),
         "margin_items": margin_items,
         "dead_stock_items": dead_stock_items,
+        "wastage_items": wastage_items,
     }
 
 

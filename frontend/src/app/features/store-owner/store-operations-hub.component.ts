@@ -25,7 +25,9 @@ type HubTab =
   | 'low_stock'
   | 'sales_report'
   | 'batches'
-  | 'profit_report'
+  | 'profit_margin'
+  | 'dead_stock'
+  | 'wastage_report'
   | 'daily_auto'
   | 'suppliers_audit';
 
@@ -480,25 +482,31 @@ type HubTab =
           </section>
         }
 
-        @case ('profit_report') {
+        @case ('profit_margin') {
           @if (profitReport(); as pr) {
-            <section class="card">
+            <section class="card report-card report-profit">
               <div class="section-head">
                 <div>
-                  <h2>💰 Profit Margin, Dead-Stock &amp; Wastage Report ({{ pr.days }} Days)</h2>
-                  <p class="sub">Compares Supplier Rate-Chart cost vs. Store Selling Price, slow-moving capital, and batch wastage cost.</p>
+                  <h2>💰 Profit Margin Report ({{ pr.days }} Days)</h2>
+                  <p class="sub">Compares Supplier Rate-Chart cost vs. Store Selling Price to show real profit per brand &amp; weight.</p>
                 </div>
+                <span class="badge-profit">Realized Profit</span>
               </div>
-              <div class="pill-row">
-                <span class="ok-pill">Realized Profit: <strong>{{ pr.currency_code }} {{ pr.total_realized_profit | number:'1.2-2' }}</strong></span>
-                <span class="cat-chip">Dead-Stock SKUs: <strong>{{ pr.dead_stock_count }}</strong> ({{ pr.currency_code }} {{ pr.dead_stock_capital | number:'1.2-2' }} tied up)</span>
-                <span class="low-pill">Wastage Cost: <strong>{{ pr.currency_code }} {{ pr.wastage_cost | number:'1.2-2' }}</strong> ({{ pr.wastage_units }} units)</span>
+              <div class="kpi-strip">
+                <div class="kpi-box kpi-green">
+                  <span class="kpi-lbl">Total Realized Profit</span>
+                  <strong class="kpi-val">{{ pr.currency_code }} {{ pr.total_realized_profit | number:'1.2-2' }}</strong>
+                </div>
+                <div class="kpi-box kpi-slate">
+                  <span class="kpi-lbl">Products Analyzed</span>
+                  <strong class="kpi-val">{{ pr.margin_items.length }} SKUs</strong>
+                </div>
               </div>
               <div class="table-wrap pro-table-wrap">
                 <table class="pro-table">
                   <thead>
                     <tr>
-                      <th>Top Margin Products</th>
+                      <th>Product &amp; Brand</th>
                       <th>Unit</th>
                       <th class="num-col">Supplier Cost</th>
                       <th class="num-col">Selling Price</th>
@@ -526,7 +534,125 @@ type HubTab =
               </div>
             </section>
           } @else {
-            <div class="card">Loading Profit Margin &amp; Dead-Stock Report...</div>
+            <div class="card">Loading Profit Margin Report...</div>
+          }
+        }
+
+        @case ('dead_stock') {
+          @if (profitReport(); as pr) {
+            <section class="card report-card report-dead">
+              <div class="section-head">
+                <div>
+                  <h2>📦 Dead-Stock &amp; Slow-Moving Capital ({{ pr.days }} Days)</h2>
+                  <p class="sub">Active shelf inventory with 0–1 units sold in the last {{ pr.days }} days, tying up working capital.</p>
+                </div>
+                <span class="badge-dead">Slow-Moving Capital</span>
+              </div>
+              <div class="kpi-strip">
+                <div class="kpi-box kpi-amber">
+                  <span class="kpi-lbl">Dead-Stock SKUs</span>
+                  <strong class="kpi-val">{{ pr.dead_stock_count }} SKUs</strong>
+                </div>
+                <div class="kpi-box kpi-amber">
+                  <span class="kpi-lbl">Capital Tied Up (at Cost)</span>
+                  <strong class="kpi-val">{{ pr.currency_code }} {{ pr.dead_stock_capital | number:'1.2-2' }}</strong>
+                </div>
+              </div>
+              @if (pr.dead_stock_items.length === 0) {
+                <p class="sub">Great news! No dead-stock items found for this period.</p>
+              } @else {
+                <div class="table-wrap pro-table-wrap">
+                  <table class="pro-table">
+                    <thead>
+                      <tr>
+                        <th>Product &amp; Brand</th>
+                        <th>Unit</th>
+                        <th class="num-col">In Stock</th>
+                        <th class="num-col">Sold ({{ pr.days }}d)</th>
+                        <th class="num-col">Supplier Cost</th>
+                        <th class="num-col">Selling Price</th>
+                        <th class="num-col">Tied-Up Capital</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (d of pr.dead_stock_items; track d.product_id) {
+                        <tr class="pro-row">
+                          <td><strong>{{ d.brand_name }} — {{ d.product_name }}</strong></td>
+                          <td>{{ d.unit_of_measure }}</td>
+                          <td class="num-col"><strong>{{ d.available_quantity }}</strong></td>
+                          <td class="num-col">{{ d.units_sold }}</td>
+                          <td class="num-col">{{ pr.currency_code }} {{ d.supplier_cost | number:'1.2-2' }}</td>
+                          <td class="num-col">{{ pr.currency_code }} {{ d.selling_price | number:'1.2-2' }}</td>
+                          <td class="num-col"><span class="warn-pill">{{ pr.currency_code }} {{ d.tied_up_capital | number:'1.2-2' }}</span></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </section>
+          } @else {
+            <div class="card">Loading Dead-Stock Report...</div>
+          }
+        }
+
+        @case ('wastage_report') {
+          @if (profitReport(); as pr) {
+            <section class="card report-card report-waste">
+              <div class="section-head">
+                <div>
+                  <h2>🗑️ Wastage &amp; Write-Off Report ({{ pr.days }} Days)</h2>
+                  <p class="sub">Expired or returned perishable batches and total cost lost to wastage.</p>
+                </div>
+                <span class="badge-waste">Wastage Cost</span>
+              </div>
+              <div class="kpi-strip">
+                <div class="kpi-box kpi-rose">
+                  <span class="kpi-lbl">Wasted Units</span>
+                  <strong class="kpi-val">{{ pr.wastage_units }} units</strong>
+                </div>
+                <div class="kpi-box kpi-rose">
+                  <span class="kpi-lbl">Total Wastage Cost</span>
+                  <strong class="kpi-val">{{ pr.currency_code }} {{ pr.wastage_cost | number:'1.2-2' }}</strong>
+                </div>
+              </div>
+              @if (!pr.wastage_items || pr.wastage_items.length === 0) {
+                <p class="sub">Zero wastage recorded! No expired or returned batches.</p>
+              } @else {
+                <div class="table-wrap pro-table-wrap">
+                  <table class="pro-table">
+                    <thead>
+                      <tr>
+                        <th>Product &amp; Brand</th>
+                        <th>Batch #</th>
+                        <th>Unit</th>
+                        <th>Status</th>
+                        <th>Expiry Date</th>
+                        <th class="num-col">Wasted Qty</th>
+                        <th class="num-col">Unit Cost</th>
+                        <th class="num-col">Wastage Cost</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (w of pr.wastage_items; track w.batch_id) {
+                        <tr class="pro-row">
+                          <td><strong>{{ w.brand_name }} — {{ w.product_name }}</strong></td>
+                          <td><code>{{ w.batch_number }}</code></td>
+                          <td>{{ w.unit_of_measure }}</td>
+                          <td><span class="low-pill">{{ w.status }}</span></td>
+                          <td>{{ w.expiry_date_utc | date:'mediumDate' }}</td>
+                          <td class="num-col">{{ w.remaining_quantity }}</td>
+                          <td class="num-col">{{ pr.currency_code }} {{ w.unit_cost | number:'1.2-2' }}</td>
+                          <td class="num-col"><span class="low-pill">{{ pr.currency_code }} {{ w.wastage_cost | number:'1.2-2' }}</span></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </section>
+          } @else {
+            <div class="card">Loading Wastage Report...</div>
           }
         }
 
@@ -876,6 +1002,21 @@ type HubTab =
     .group-title { font-weight: 700; font-size: 0.95rem; color: #0f172a; }
     .group-count { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
     .prod-brand-indent { padding-left: 0.65rem; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+    .report-profit { border-top: 3px solid #059669; background: linear-gradient(180deg, #ffffff 0%, #f0fdf4 100%); }
+    .report-dead { border-top: 3px solid #d97706; background: linear-gradient(180deg, #ffffff 0%, #fffbeb 100%); }
+    .report-waste { border-top: 3px solid #e11d48; background: linear-gradient(180deg, #ffffff 0%, #fff1f2 100%); }
+    .badge-profit { background: #d1fae5; color: #065f46; font-size: 0.76rem; font-weight: 700; padding: 0.25rem 0.65rem; border-radius: 999px; }
+    .badge-dead { background: #fef3c7; color: #92400e; font-size: 0.76rem; font-weight: 700; padding: 0.25rem 0.65rem; border-radius: 999px; }
+    .badge-waste { background: #ffe4e6; color: #9f1239; font-size: 0.76rem; font-weight: 700; padding: 0.25rem 0.65rem; border-radius: 999px; }
+    .kpi-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem; margin-bottom: 1rem; }
+    .kpi-box { border-radius: 10px; padding: 0.75rem 1rem; border: 1px solid var(--border); background: #fff; display: flex; flex-direction: column; gap: 0.2rem; }
+    .kpi-lbl { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
+    .kpi-val { font-size: 1.2rem; color: #0f172a; }
+    .kpi-green { border-left: 4px solid #059669; }
+    .kpi-slate { border-left: 4px solid #475569; }
+    .kpi-amber { border-left: 4px solid #d97706; }
+    .kpi-rose { border-left: 4px solid #e11d48; }
+    .warn-pill { background: #fef3c7; color: #92400e; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
     @media (max-width: 820px) { .add-supplier-row { grid-template-columns: 1fr; } }
   `],
 })
@@ -977,7 +1118,9 @@ export class StoreOperationsHubComponent implements OnInit {
       'low-stock': 'low_stock',
       'sales-report': 'sales_report',
       batches: 'batches',
-      'profit-report': 'profit_report',
+      'profit-margin': 'profit_margin',
+      'dead-stock': 'dead_stock',
+      'wastage-report': 'wastage_report',
       'daily-auto': 'daily_auto',
       'suppliers-audit': 'suppliers_audit',
     };

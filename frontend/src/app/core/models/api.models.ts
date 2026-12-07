@@ -529,6 +529,20 @@ export interface DeadStockItem extends ProfitMarginItem {
   tied_up_capital: number;
 }
 
+export interface WastageItem {
+  batch_id: number;
+  product_id: number;
+  product_name: string;
+  brand_name: string;
+  unit_of_measure: string;
+  batch_number: string;
+  remaining_quantity: number;
+  unit_cost: number;
+  wastage_cost: number;
+  status: string;
+  expiry_date_utc: string;
+}
+
 export interface ProfitAndDeadStockReport {
   store_id: number;
   days: number;
@@ -540,6 +554,7 @@ export interface ProfitAndDeadStockReport {
   wastage_cost: number;
   margin_items: ProfitMarginItem[];
   dead_stock_items: DeadStockItem[];
+  wastage_items?: WastageItem[];
 }
 
 export interface ActivityAuditLogItem {
